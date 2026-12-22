@@ -1,7 +1,7 @@
-import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js';
-import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js';
-import * as db from './storage.js';
-import {audioClassifier} from './audio-classifier.js';
+import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.26';
+import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.26';
+import * as db from './storage.js?v=0.26';
+import {audioClassifier} from './audio-classifier.js?v=0.26';
 const $=id=>document.getElementById(id);
 const video=$('video'),image=$('image'),overlay=$('overlay');
 let page='home',phase='choice',mode='',epoch=0,stream=null,recording=null;
