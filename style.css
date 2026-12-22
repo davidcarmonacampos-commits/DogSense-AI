@@ -55,3 +55,23 @@ textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:12px
 .story-moment{border-left:3px solid #8caf77;padding:4px 0 8px 12px;margin:12px 0}
 .story-moment p{margin:4px 0 8px}
 .story-name label{margin:12px 0}.report-details{margin-top:14px}
+.plan-callout,.plan-panel,.pattern-box{border:1px solid var(--line);border-radius:20px;padding:16px;margin:14px 0;background:#fff}
+.plan-callout{background:var(--soft)}
+.plan-callout p{margin:6px 0 12px}
+.plan-panel h2,.plan-panel h3{margin-top:0}
+.plan-panel details{margin:4px 0}
+.plan-panel .tools{margin-bottom:0}
+.plan-panel .primary{width:auto;font-size:16px;min-height:48px}
+.plan-detail .primary{width:auto;font-size:16px;min-height:48px}
+.plan-detail{scroll-margin:12px}
+.safety-note{background:#f4f1e4;border-radius:12px;padding:12px;margin:0}
+.progress-label{color:var(--green);font-size:14px;font-weight:650}
+.plan-item{border-top:1px solid var(--line);padding:12px 0}
+.plan-item p{margin:4px 0}
+.pattern-box{background:#f1f7e9}
+.sign-options{border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+.sign-options legend{font-weight:650;padding:0 4px}
+.sign-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sign-list label{font-size:14px;font-weight:500;align-items:flex-start!important}
+.sign-list input{flex:none}
+.context-reading{border-top:1px solid var(--line);margin-top:12px;padding-top:2px}

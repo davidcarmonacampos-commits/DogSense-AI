@@ -1,6 +1,6 @@
 # DogSense AI
 
-Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.27 presenta una narración en español, momentos revisables y explicaciones provisionales. Conserva la selección de trayectorias, los ejemplos y el seguimiento manual.
+Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.28 presenta una narración en español, momentos revisables y explicaciones provisionales. Conserva la selección de trayectorias, los ejemplos y el seguimiento manual.
 
 ## Uso
 
@@ -13,6 +13,16 @@ Aplicación web para revisar señales corporales y acústicas en vídeos, fotos 
 El informe comienza con una narración breve. **Ver los momentos de la narración** muestra las imágenes que respaldan cada frase. **Escuchar narración** utiliza una voz española local cuando el navegador la ofrece. El nombre del perro se puede personalizar por trayectoria. Los informes compatibles de la versión 0.26 se pueden abrir desde el diario y recibir la nueva narración. Para obtener las nuevas estimaciones de movimiento hay que volver a analizar el vídeo.
 
 Los archivos privados se procesan en el dispositivo. Las bibliotecas y los modelos se descargan de servicios externos. Los vídeos de ejemplo se descargan desde Wikimedia Commons al seleccionarlos. Las anotaciones se guardan localmente y no entrenan los modelos automáticamente. Conserva una copia de los originales importantes porque el navegador puede liberar espacio y borrar datos locales.
+
+## Plan de observación
+
+En **Plan** se pueden crear perfiles separados y elegir pequeñas observaciones de descanso, paseo, interacción, juego, vuelta a la calma, ausencias habituales, encuentros, sonidos y comida. Cada propuesta incluye una duración orientativa y pautas de seguridad. Las sugerencias se pueden omitir o volver a incluir y se adaptan a la etapa de vida y a las notas del propietario.
+
+Graba o importa un vídeo desde una propuesta y añade, si quieres, la fecha, el contexto y lo que observaste. También puedes vincular un vídeo del diario o editar su situación desde el informe. Los vídeos existentes permanecen disponibles al quitar el vínculo. Las notas del propietario se muestran por separado de las estimaciones del modelo.
+
+Como punto de partida se sugieren dos días para varias rutinas y tres para paseos. Son objetivos de recopilación, sin validez diagnóstica establecida. La comparación usa días declarados distintos y muestras con puntos corporales revisables. Los vídeos sin analizar, sin fecha o con señales insuficientes quedan pendientes. Cuando hay varios perros, selecciona una trayectoria antes de contar el registro. Las copias idénticas de hasta 64 MB se detectan mediante una huella local.
+
+La aplicación ofrece preguntas para interpretar las escenas y comparar notas. No identifica clínicamente el miedo, la agresividad ni la ansiedad. No provoques encuentros ni prolongues ausencias para grabar. Si observas angustia o riesgo de mordida, evita repetir la situación y busca orientación profesional. Los perfiles y registros se guardan en IndexedDB en este navegador. La aplicación no sincroniza estos datos entre dispositivos.
 
 ## Interpretación y límites
 
@@ -41,7 +51,7 @@ El proyecto es estático y no requiere compilación. Sirve la carpeta mediante H
 
 Las pruebas unitarias cubren muestreo, seguimiento, decodificación YOLOX, señales, comparaciones temporales, anotaciones y características acústicas. Para comprobar los modelos ONNX reales, instala onnxruntime-web 1.22.0 en un entorno de desarrollo y ejecuta npm run test:models con las variables DOGSENSE_POSE_ONNX y DOGSENSE_YAMNET_ONNX apuntando a los archivos ONNX. DOGSENSE_ORT_MODULE y DOGSENSE_WASM_DIR permiten indicar rutas externas.
 
-La base IndexedDB dogsense-recordings conserva los clips y los borradores. Las notas históricas de localStorage siguen disponibles en el diario.
+La base IndexedDB dogsense-recordings conserva perfiles, clips y borradores. Las notas históricas de localStorage siguen disponibles en el diario.
 
 ## Modelos y atribución
 

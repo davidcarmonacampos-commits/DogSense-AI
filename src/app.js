@@ -1,14 +1,40 @@
-import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.27';
-import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.27';
-import * as db from './storage.js?v=0.27';
-import {audioClassifier} from './audio-classifier.js?v=0.27';
-import {narrate,storyTime} from './narrator.js?v=0.27';
+import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.28';
+import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.28';
+import * as db from './storage.js?v=0.28';
+import {audioClassifier} from './audio-classifier.js?v=0.28';
+import {narrate,storyTime} from './narrator.js?v=0.28';
+import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.28';
+import {scenarioById,fingerprintBlob,contextualReading,visualReading} from './observation-plan.js?v=0.28';
 const $=id=>document.getElementById(id);
 const video=$('video'),image=$('image'),overlay=$('overlay');
 let page='home',phase='choice',mode='',epoch=0,stream=null,recording=null;
 let clip=null,objectUrl=null,controller=null,liveSession=null,liveRows=[],liveStart=0,liveTimer=null,audioContext=null,analyser=null;
 let marks=[],rows=[],lastSummary=null,poseOK=false,manualSeed=null,selecting=false,dragStart=null;
-let speechRun=0;
+let speechRun=0,activeDog={name:'Mica'},pendingObservation=null;
+function guidedBanner(o){
+  const box=$('guidedBanner');box.replaceChildren();box.hidden=!o;
+  if(!o)return;
+  const s=scenarioById(o.scenarioId);if(!s){box.hidden=true;return;}
+  addText(box,'strong',o.profileName+' · '+s.title);
+  addText(box,'p',s.prompt);addText(box,'p',s.care,'muted');
+}
+function updateDog(p){
+  activeDog=p;
+  $('homeTitle').textContent='Hola, '+p.name+'.';
+  $('homeObserve').textContent='Observar a '+p.name+' →';
+  $('captureTitle').textContent='Observa a '+p.name;
+  document.querySelector('.avatar').setAttribute('aria-label','Ajustes de '+p.name);
+}
+async function startObservation(o,kind){
+  await navigate('capture');
+  pendingObservation=o;guidedBanner(o);
+  const s=scenarioById(o.scenarioId);if(s)$('context').value=s.context;
+  if(kind==='import'){
+    $('file').accept='video/*,.mov,.mp4,.webm,.m4v';
+    $('file').value='';$('file').click();
+  }else await openCamera('video');
+}
+const planUI=createPlanUI({navigate,openSaved,startObservation,onProfileChange:updateDog});
 function stopSpeech(){speechRun++;globalThis.speechSynthesis?.cancel();}
 const trackLabel=id=>id===0?'Perro seleccionado':'Perro '+id;
 const seedHint='Opcional si el perro es pequeño o el detector falla. Pausa el vídeo en un fotograma claro y encuadra al perro con el dedo.';
@@ -50,6 +76,7 @@ function resetWorkspace(){
   epoch++;controller?.abort();controller=null;clearTimeout(liveTimer);liveTimer=null;
   stopSelecting();manualSeed=null;resetSeedUI();
   detachMedia();clip=null;recording=null;marks=[];rows=[];lastSummary=null;liveRows=[];
+  pendingObservation=null;guidedBanner(null);$('file').accept='video/*,image/*,.mov,.mp4,.webm,.m4v';
   $('report').replaceChildren();$('marksList').replaceChildren();$('progress').value=0;
   $('file').value='';$('markLabel').value='';$('markTime').value='0';
   $('download').removeAttribute('href');$('download').removeAttribute('download');
@@ -66,9 +93,10 @@ async function leave(){
   resetWorkspace();
 }
 async function navigate(id){
-  if(!['home','capture','diary','guide','settings'].includes(id))return;
+  if(!['home','capture','diary','guide','settings','plan'].includes(id))return;
   stopSpeech();
   if(page==='capture')await leave();
+  if(page==='plan'&&id!=='plan')planUI.clearSelection();
   page=id;
   document.querySelectorAll('.page').forEach(el=>{el.hidden=el.id!==id;});
   document.querySelectorAll('.bottom [data-page]').forEach(b=>{
@@ -76,6 +104,7 @@ async function navigate(id){
   });
   window.scrollTo({top:0,behavior:'auto'});
   if(id==='diary')await renderDiary();
+  if(id==='plan')await planUI.render();
 }
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>void navigate(b.dataset.page)));
 document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',async()=>{
@@ -107,7 +136,7 @@ async function openCamera(type){
     stream=media;video.controls=false;await setCamera();
     if(token!==epoch)return;
     if(type==='live'){await startLive();return;}
-    setPhase('camera',type==='photo'?'Encuadra a Mica para hacer la foto.':'Encuadra a Mica y empieza a grabar.');
+    setPhase('camera',type==='photo'?'Encuadra a '+activeDog.name+' para hacer la foto.':'Encuadra a '+activeDog.name+' y empieza a grabar.');
     action(type==='photo'?'Hacer foto':'● Empezar grabación',type==='photo'?takePhoto:startRecording);
   }catch(e){
     if(token!==epoch)return;
@@ -127,7 +156,7 @@ function downloadLink(item){
   a.href=objectUrl;a.download=item.name||'DogSense';a.hidden=false;
 }
 function showClip(item,notice='Listo para analizar.'){
-  clip=item;mode=item.blob?.type?.startsWith('image/')||/\.(jpe?g|png|heic|webp)$/i.test(item.name||'')?'photo':'video';
+  clip=item;guidedBanner(item.observation||null);mode=item.blob?.type?.startsWith('image/')||/\.(jpe?g|png|heic|webp)$/i.test(item.name||'')?'photo':'video';
   marks=(item.marks||[]).slice();rows=[];lastSummary=null;detachMedia();
   stopSelecting();manualSeed=null;resetSeedUI();
   $('rangeStart').value='';$('rangeEnd').value='';
@@ -148,7 +177,9 @@ async function persist(item){
 async function acceptFile(file,source=null){
   const token=++epoch;
   mode='import';setPhase('saving','Guardando el original en el diario…');action('Guardando…',null,true);
-  const item={id:db.makeId(),date:Date.now(),name:file.name||'DogSense',blob:file,context:$('context').value,marks:[],source};
+  const observation=(!source&&pendingObservation)?{...pendingObservation}:null;
+  if(observation)observation.fingerprint=await fingerprintBlob(file);
+  const item={id:db.makeId(),date:Date.now(),name:file.name||'DogSense',blob:file,context:$('context').value,marks:[],source,observation};
   const saved=await persist(item);item.saved=saved;
   if(token!==epoch){if(!saved)offerDownload(item);return;}
   showClip(item,saved?'Original guardado en el diario. Puedes analizarlo.':'No se pudo guardar en el diario. Descarga una copia antes de salir.');
@@ -182,6 +213,9 @@ $('file').onchange=()=>{
   if(!f.type.startsWith('image/')&&!f.type.startsWith('video/')&&!/\.(mp4|mov|webm|m4v|jpe?g|png|heic|webp)$/i.test(f.name)){
     setPhase('choice','');$('modelStatus').textContent='Formato no reconocido. Selecciona una foto o un vídeo.';return;
   }
+  if(pendingObservation&&!f.type.startsWith('video/')&&!/\.(mp4|mov|webm|m4v)$/i.test(f.name)){
+    $('modelStatus').textContent='Para esta misión selecciona un vídeo.';return;
+  }
   void acceptFile(f);
 };
 function recorderMime(){
@@ -200,8 +234,8 @@ async function startRecording(){
   try{rec=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);}
   catch(e){$('primaryAction').disabled=false;status('No se pudo iniciar la grabación. '+e.message);return;}
   const actualMime=rec.mimeType||mime||'video/webm';
-  const name='Mica-'+new Date(date).toISOString().replace(/[:.]/g,'-')+(actualMime.includes('mp4')?'.mp4':'.webm');
-  const draft={id,date,name,mime:actualMime,context:$('context').value,marks:[]};
+  const name='DogSense-'+new Date(date).toISOString().replace(/[:.]/g,'-')+(actualMime.includes('mp4')?'.mp4':'.webm');
+  const draft={id,date,name,mime:actualMime,context:$('context').value,marks:[],observation:pendingObservation?{...pendingObservation}:null};
   let durable=true;
   try{await db.putDraft(draft);}catch{durable=false;}
   if(token!==epoch){if(durable)void db.deleteDraft(id).catch(()=>{});return;}
@@ -215,7 +249,9 @@ async function startRecording(){
     rec.onstop=async()=>{
       await state.queue;
       const blob=new Blob(state.chunks,{type:actualMime});
-      const item={id,date,name,blob,context:draft.context,marks:draft.marks};
+      const observation=draft.observation?{...draft.observation}:null;
+      if(observation)observation.fingerprint=await fingerprintBlob(blob);
+      const item={id,date,name,blob,context:draft.context,marks:draft.marks,observation};
       let saved=false;
       try{await db.finishDraft(item);saved=true;}catch{saved=await persist(item);}
       resolve({...item,saved});
@@ -494,8 +530,10 @@ function updateReportTarget(report,id){
 }
 function reportSubject(report){
   const saved=clip?.subject;
-  return saved&&saved.trackId===report.targetId?saved.name:
-    clip?.name?.startsWith('Mica-')&&report.tracks?.length===1?'Mica':'';
+  if(saved&&saved.trackId===report.targetId)return saved.name;
+  if(clip?.observation?.profileName&&report.targetId!=null&&
+    ((report.tracks?.length===1)||report.requestedTarget!=null))return planUI.nameFor(clip.observation.profileId)||clip.observation.profileName;
+  return clip?.name?.startsWith('Mica-')&&report.tracks?.length===1?'Mica':'';
 }
 function renderNarrative(parent,report){
   const name=reportSubject(report);
@@ -503,9 +541,24 @@ function renderNarrative(parent,report){
   const card=addText(parent,'section','','narration');
   addText(card,'p',report.kind==='photo'?'Lectura de la imagen':'Narración del comportamiento','eyebrow');
   addText(card,'p',story.overview,'story-overview');
-  if(story.interpretation){
+  const reading=contextualReading(clip?.observation,story);
+  if(reading&&report.kind==='video'){
+    const context=addText(card,'section','','context-reading');
+    addText(context,'h3','Lectura de la situación · '+reading.title);
+    if(reading.notes)addText(context,'p',reading.notes);
+    if(reading.freeNote)addText(context,'p','Tu nota · '+reading.freeNote,'muted');
+    if(reading.possibility)addText(context,'p',reading.possibility);
+    if(reading.caution)addText(context,'p',reading.caution,'muted');
+    addText(context,'p','Para interpretar mejor, comprueba esto. '+reading.check,'muted');
+  }
+  const visual=report.kind==='video'&&!story.interpretation?visualReading(story,clip?.observation?.scenarioId):null;
+  if(story.interpretation||visual){
     addText(card,'h3','Qué podría indicar');
-    addText(card,'p',story.interpretation);
+    addText(card,'p',story.interpretation||visual.text);
+    if(visual&&mode==='video'&&video.src){
+      const evidence=addText(card,'button','Ver señal · '+timeLabel(visual.time));
+      evidence.onclick=()=>jumpTo(visual.time);
+    }
   }
   if(story.advice){addText(card,'h3','Qué observar después');addText(card,'p',story.advice);}
   if(report.kind!=='photo'&&story.scenes?.length){
@@ -523,7 +576,7 @@ function renderNarrative(parent,report){
           .sort((a,b)=>(/^es-ES$/i.test(b.lang)?1:0)-(/^es-ES$/i.test(a.lang)?1:0))[0];
         if(!voice){message.textContent='No hay una voz española local disponible en este dispositivo.';return;}
         stopSpeech();const run=speechRun;
-        const parts=[...story.scenes.map(s=>s.text),story.interpretation,story.advice].filter(Boolean);
+        const parts=[...story.scenes.map(s=>s.text),reading?.notes,reading?.possibility,story.interpretation,visual?.text,story.advice].filter(Boolean);
         listen.dataset.playing='true';listen.textContent='Detener narración';message.textContent='';
         const finish=()=>{if(run===speechRun){listen.dataset.playing='false';listen.textContent='Escuchar narración';}};
         const speakNext=i=>{
@@ -590,6 +643,10 @@ function renderReport(report){
     }
   }
   renderNarrative(reportRoot,report);
+  if(isVideoClip(clip)){
+    const link=addText(reportRoot,'button',clip.observation?'Editar situación y notas':'Vincular al plan de observación');
+    link.onclick=()=>void planUI.openLink(clip.id,true);
+  }
   const evidencePanel=addText(reportRoot,'details','','report-details');
   addText(evidencePanel,'summary','Datos, revisión y correcciones');
   root=evidencePanel;
@@ -805,6 +862,10 @@ async function renderDiary(){
         const b=addText(tools,'button','Abrir / analizar');b.onclick=()=>void openSaved(item,false);
         const dl=addText(tools,'button','Descargar');dl.onclick=()=>downloadItem(item);
       }
+      if(isVideoClip(item)){
+        const link=addText(tools,'button',item.observation?'Editar vínculo':'Vincular al perfil');
+        link.onclick=()=>void planUI.openLink(item.id);
+      }
       const del=addText(tools,'button','Eliminar');
       del.onclick=async()=>{if(confirm('¿Eliminar este elemento del diario local?')){await db.deleteClip(item.id);await renderDiary();}};
     }
@@ -861,4 +922,5 @@ function showNearbyOverlay(){
 video.addEventListener('seeked',showNearbyOverlay);
 video.addEventListener('pause',showNearbyOverlay);
 avatar();
+void planUI.initialize();
 document.querySelector('.bottom [data-page="home"]').setAttribute('aria-current','page');

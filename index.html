@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f3ea">
   <title>DogSense AI</title>
-  <link rel="stylesheet" href="./style.css?v=0.27">
+  <link rel="stylesheet" href="./style.css?v=0.28">
 </head>
 <body>
 <header class="brand">
@@ -23,13 +23,14 @@
 <main>
   <section id="home" class="page">
     <p class="eyebrow">TU ESPACIO CANINO</p>
-    <h1>Hola, Mica.</h1>
+    <h1 id="homeTitle">Hola, Mica.</h1>
     <div class="hero">
       <p class="eyebrow">OBSERVACIÓN GUIADA</p>
       <h2>Descubre sus señales</h2>
       <p>Graba una secuencia y revisa cómo cambian su postura y su orientación.</p>
-      <button class="primary" data-page="capture">Observar a Mica <span aria-hidden="true">→</span></button>
+      <button class="primary" id="homeObserve" data-page="capture">Observar a Mica <span aria-hidden="true">→</span></button>
     </div>
+    <div class="plan-callout"><strong>Conocer a tu perro</strong><p>Prepara pequeños vídeos de su día a día y compara situaciones con el tiempo.</p><button data-page="plan">Abrir plan de observación →</button></div>
     <h2>Explorar</h2>
     <div class="grid">
       <button class="card" data-action="import"><b>▣</b><strong>Analizar archivo</strong><small>Foto o vídeo</small></button>
@@ -40,7 +41,9 @@
     <p class="muted">Herramienta experimental. Las señales corporales son estimaciones visuales y requieren revisión.</p>
   </section>
   <section id="capture" class="page" hidden>
-    <p class="eyebrow">OBSERVAR</p><h1>Observa a Mica</h1>
+    <p class="eyebrow">OBSERVAR</p><h1 id="captureTitle">Observa a Mica</h1>
+    <button class="subtle" data-page="plan">Plan de observación</button>
+    <div id="guidedBanner" class="plan-callout" hidden></div>
     <div id="choices" class="stack">
       <button class="primary" data-action="video">● Grabar vídeo</button>
       <div class="grid">
@@ -108,6 +111,11 @@
       <div id="report" hidden></div>
     </div>
   </section>
+  <section id="plan" class="page" hidden>
+    <p class="eyebrow">CONOCER A TU PERRO</p><h1>Plan de observación</h1>
+    <p>Pequeñas misiones para descubrir sus rutinas. Elige las que encajen con su día a día.</p>
+    <div id="planContent"></div>
+  </section>
   <section id="diary" class="page" hidden>
     <p class="eyebrow">ARCHIVO LOCAL</p><h1>Diario</h1>
     <p>Recupera grabaciones, informes y anotaciones de este navegador.</p>
@@ -145,20 +153,22 @@
     </details>
   </section>
   <section id="settings" class="page" hidden>
-    <p class="eyebrow">AJUSTES</p><h1>Perfil de Mica</h1>
+    <p class="eyebrow">AJUSTES</p><h1>Foto de perfil</h1>
+    <button data-page="plan">Gestionar perfiles de perros</button>
     <label>Foto privada <input id="avatarFile" type="file" accept="image/*"></label>
     <img id="avatarPreview" alt="Foto de perfil" hidden>
     <button id="removeAvatar" class="subtle">Quitar foto</button>
     <p class="muted">La foto permanece en este navegador.</p>
-    <p>DogSense AI · versión 0.27</p>
+    <p>DogSense AI · versión 0.28</p>
   </section>
 </main>
 <nav class="bottom" aria-label="Navegación principal">
   <button data-page="home"><b aria-hidden="true">⌂</b>Inicio</button>
   <button data-page="capture"><b aria-hidden="true">◉</b>Observar</button>
+  <button data-page="plan"><b aria-hidden="true">◎</b>Plan</button>
   <button data-page="diary"><b aria-hidden="true">▤</b>Diario</button>
   <button data-page="guide"><b aria-hidden="true">◇</b>Guía</button>
 </nav>
-<script type="module" src="./src/app.js?v=0.27"></script>
+<script type="module" src="./src/app.js?v=0.28"></script>
 </body>
 </html>

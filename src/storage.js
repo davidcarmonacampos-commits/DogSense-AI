@@ -3,12 +3,13 @@ let opening=null;
 function database(){
   if(!opening)opening=new Promise((resolve,reject)=>{
     if(!globalThis.indexedDB){reject(Error('Almacenamiento local no disponible.'));return;}
-    const r=indexedDB.open(DB,2);
+    const r=indexedDB.open(DB,3);
     r.onupgradeneeded=()=>{
       const db=r.result;
       if(!db.objectStoreNames.contains('clips'))db.createObjectStore('clips',{keyPath:'id'});
       if(!db.objectStoreNames.contains('drafts'))db.createObjectStore('drafts',{keyPath:'id'});
       if(!db.objectStoreNames.contains('chunks'))db.createObjectStore('chunks',{keyPath:['id','index']});
+      if(!db.objectStoreNames.contains('profiles'))db.createObjectStore('profiles',{keyPath:'id'});
     };
     r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();opening=null;};resolve(r.result);};
     r.onerror=()=>reject(r.error);
@@ -27,6 +28,8 @@ async function transaction(stores,mode,fn){
   });
 }
 export const putClip=item=>transaction(['clips'],'readwrite',t=>t.objectStore('clips').put(item));
+export const getProfiles=()=>transaction(['profiles'],'readonly',t=>t.objectStore('profiles').getAll());
+export const putProfile=item=>transaction(['profiles'],'readwrite',t=>t.objectStore('profiles').put(item));
 export const getClips=()=>transaction(['clips'],'readonly',t=>t.objectStore('clips').getAll());
 export const getDrafts=()=>transaction(['drafts'],'readonly',t=>t.objectStore('drafts').getAll());
 export const putDraft=item=>transaction(['drafts'],'readwrite',t=>t.objectStore('drafts').put(item));
@@ -44,7 +47,7 @@ export async function recoverDraft(draft){
   const chunks=await getChunks(draft.id);
   if(!chunks.length)throw Error('El borrador no contiene fragmentos recuperables.');
   const blob=new Blob(chunks.map(x=>x.blob),{type:draft.mime||chunks[0].blob.type});
-  const item={id:draft.id,date:draft.date,name:draft.name,context:draft.context,marks:draft.marks||[],blob,recovered:true};
+  const item={id:draft.id,date:draft.date,name:draft.name,context:draft.context,marks:draft.marks||[],observation:draft.observation||null,blob,recovered:true};
   await finishDraft(item);return item;
 }
 export async function patchClip(id,patch){
