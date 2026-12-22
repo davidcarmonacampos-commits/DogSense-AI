@@ -1,6 +1,6 @@
-import {mapScenePoint} from './scene-motion.js?v=0.32';
-import {isDogEvidence} from './dog-evidence.js?v=0.32';
-import {SCENE_LABELS} from './scene-evidence.js?v=0.32';
+import {mapScenePoint} from './scene-motion.js?v=0.33';
+import {isDogEvidence} from './dog-evidence.js?v=0.33';
+import {SCENE_LABELS} from './scene-evidence.js?v=0.33';
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const center=b=>({x:b[0]+b[2]/2,y:b[1]+b[3]/2});
 const dot=(a,b)=>a.x*b.x+a.y*b.y;

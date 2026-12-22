@@ -1,4 +1,4 @@
-import {reviewedRows} from './behavior-criteria.js?v=0.32';
+import {reviewedRows} from './behavior-criteria.js?v=0.33';
 // Color histograms are weak appearance cues. They cannot establish identity.
 // References are used only after explicit confirmation for the linked profile.
 function validHistogram(h){

@@ -1,4 +1,4 @@
-import {sequenceReading} from './behavior-sequences.js?v=0.32';
+import {sequenceReading} from './behavior-sequences.js?v=0.33';
 // Scene inference is expensive. Sample across the clip, then concentrate
 // additional frames around observed movement and user-marked stimuli.
 export function selectSceneRows(rows,marks=[],limit=40){

@@ -1,9 +1,9 @@
-import * as db from './storage.js?v=0.32';
-import {SCENARIOS,scenarioById,localDay,validDay,planFor,nextStep,repeatedPatterns,fingerprintBlob,ownerOptions,ownerPatterns,contextInsight,tailoredScenario} from './observation-plan.js?v=0.32';
-import {narrate} from './narrator.js?v=0.32';
-import {CRITERIA,SOURCES,STIMULI,ownerCriterion,normalizeOwnerMeasure,profileEvidence,reviewedRows} from './behavior-criteria.js?v=0.32';
-import {GROUPS,routineMeta} from './routine-catalog.js?v=0.32';
-import {CONDITION_FIELDS,normalizeConditions,buildPersonalProfile,recommendations,compareToBaseline,dimensionPatterns} from './personal-profile.js?v=0.32';
+import * as db from './storage.js?v=0.33';
+import {SCENARIOS,scenarioById,localDay,validDay,planFor,nextStep,repeatedPatterns,fingerprintBlob,ownerOptions,ownerPatterns,contextInsight,tailoredScenario} from './observation-plan.js?v=0.33';
+import {narrate} from './narrator.js?v=0.33';
+import {CRITERIA,SOURCES,STIMULI,ownerCriterion,normalizeOwnerMeasure,profileEvidence,reviewedRows} from './behavior-criteria.js?v=0.33';
+import {GROUPS,routineMeta} from './routine-catalog.js?v=0.33';
+import {CONDITION_FIELDS,normalizeConditions,buildPersonalProfile,recommendations,compareToBaseline,dimensionPatterns} from './personal-profile.js?v=0.33';
 
 const el=(parent,tag,text='',cls='')=>{
   const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;

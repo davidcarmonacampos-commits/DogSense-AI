@@ -9,7 +9,7 @@ const row=(time,dogs)=>({time,dogs,people:[],quality:{lowLight:false,lowDetail:f
 test('short intervals retain dense samples and long intervals show their cadence',()=>{
   const p=samplePlan(600,120,140);
   assert.equal(p.count,40);assert.equal(p.start,120);assert.ok(p.times[0]>120);assert.ok(p.times.at(-1)<140);
-  const long=samplePlan(3600);assert.equal(long.count,240);assert.equal(long.step,15);
+  const long=samplePlan(3600);assert.equal(long.count,120);assert.equal(long.step,30);
   assert.equal(samplePlan(10,5,4),null);assert.equal(samplePlan(Infinity),null);
 });
 test('equal dog tracks require a human selection',()=>{

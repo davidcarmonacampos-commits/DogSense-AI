@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f3ea">
   <title>DogSense AI</title>
-  <link rel="stylesheet" href="./style.css?v=0.32">
+  <link rel="stylesheet" href="./style.css?v=0.33">
 </head>
 <body>
 <header class="brand">
@@ -65,10 +65,20 @@
         <div id="analysisOptions" class="stack">
           <label class="check"><input id="pose" type="checkbox" checked> Analizar postura corporal</label>
           <p class="muted">Descarga inicial del modelo corporal de unos 51 MB al analizar.</p>
-          <label class="check"><input id="sceneModel" type="checkbox" checked> Analizar estímulos del entorno en vídeos</label>
-          <p class="muted">Busca posibles patinetes, bicicletas, coches y otros objetos. Descarga inicial de unos 155 MB. Puede tardar más y confundir objetos similares.</p>
-          <label class="check"><input id="soundModel" type="checkbox" checked> Clasificar sonidos de vídeos</label>
+          <label class="check"><input id="sceneModel" type="checkbox"> Analizar estímulos del entorno en vídeos</label>
+          <p class="muted">Opcional y lento. Busca objetos por separado. Descarga inicial de unos 155 MB. Se omite si usas la interpretación contextual.</p>
+          <label class="check"><input id="soundModel" type="checkbox"> Clasificar sonidos de vídeos</label>
           <p class="muted">Descarga inicial de unos 7,5 MB. Detecta sonidos compatibles con ladridos y otros ruidos, sin identificar su fuente.</p>
+          <details id="coachSettings">
+            <summary>Interpretación contextual con IA</summary>
+            <p>Un servicio de visión puede comentar secuencias con el entorno. Requiere configurar el servidor de DogSense. Puede generar costes de API.</p>
+            <label>Dirección del servidor <input id="coachEndpoint" type="url" placeholder="https://tu-servidor.example" autocomplete="off"></label>
+            <label>Código de acceso, si se requiere <input id="coachToken" type="password" autocomplete="off"></label>
+            <button id="checkCoach" type="button">Comprobar conexión</button>
+            <p id="coachConnection" class="muted" role="status">Servicio sin comprobar.</p>
+            <label class="check"><input id="coachEnabled" type="checkbox"> Enviar fotogramas de este vídeo para interpretarlos</label>
+            <p class="muted">Solo si activas esta opción, se enviarán hasta 12 fotogramas y las notas cercanas al servidor configurado, que los remitirá al proveedor de IA. Evita incluir personas identificables sin su permiso. El audio y el vídeo completo no se envían.</p>
+          </details>
           <p id="modelStatus" class="muted" role="status"></p>
         </div>
       </div>
@@ -112,6 +122,9 @@
           <option value="">Elegir tipo opcional</option><option value="scooter">Patinete</option>
           <option value="bicycle">Bicicleta</option><option value="skateboard">Monopatín</option>
           <option value="motorcycle">Moto</option><option value="car">Coche</option><option value="ball">Pelota</option>
+        </select></label>
+        <label>Estado de la correa según tú <select id="markLeash">
+          <option value="">Sin indicar</option><option value="taut">Tirante</option><option value="loose">Floja</option>
         </select></label>
         <label>Nota opcional <input id="markLabel" maxlength="100" placeholder="Por ejemplo, pasa por su derecha"></label>
         <p class="muted">Si conoces el estímulo, puedes marcarlo y reanalizar el vídeo para estudiar la secuencia cercana.</p>
@@ -174,7 +187,7 @@
     <img id="avatarPreview" alt="Foto de perfil" hidden>
     <button id="removeAvatar" class="subtle">Quitar foto</button>
     <p class="muted">La foto permanece en este navegador.</p>
-    <p>DogSense AI · versión 0.32</p>
+    <p>DogSense AI · versión 0.33</p>
   </section>
 </main>
 <nav class="bottom" aria-label="Navegación principal">
@@ -184,6 +197,6 @@
   <button data-page="diary"><b aria-hidden="true">▤</b>Diario</button>
   <button data-page="guide"><b aria-hidden="true">◇</b>Guía</button>
 </nav>
-<script type="module" src="./src/app.js?v=0.32"></script>
+<script type="module" src="./src/app.js?v=0.33"></script>
 </body>
 </html>

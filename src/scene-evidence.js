@@ -1,7 +1,7 @@
 // OWL-ViT boxes are normalized center/size coordinates. Scores are model
 // outputs and are not calibrated probabilities.
-import {SCENE_PROMPTS} from './scene-prompts.js?v=0.32';
-import {iou} from './analysis.js?v=0.32';
+import {SCENE_PROMPTS} from './scene-prompts.js?v=0.33';
+import {iou} from './analysis.js?v=0.33';
 export const SCENE_LABELS={scooter:'patinete',bicycle:'bicicleta',skateboard:'monopatín',
   motorcycle:'moto',car:'coche',ball:'pelota',wheeled:'objeto con ruedas'};
 const kinds=['scooter','bicycle','skateboard','motorcycle','car','ball','person','dog'];

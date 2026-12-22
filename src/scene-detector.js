@@ -2,7 +2,7 @@ class SceneDetector{
   constructor(){this.worker=null;this.pending=new Map();this.next=0;this.ready=null;this.canvas=null;this.progress=()=>{};}
   request(type,rgba,width,height){
     if(!this.worker){
-      this.worker=new Worker(new URL('./scene-worker.js?v=0.32',import.meta.url));
+      this.worker=new Worker(new URL('./scene-worker.js?v=0.33',import.meta.url));
       this.worker.onmessage=({data})=>{
         if(data.type==='progress'){this.progress(data.value);return;}
         const p=this.pending.get(data.id);if(!p)return;

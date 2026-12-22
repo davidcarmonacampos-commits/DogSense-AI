@@ -1,6 +1,6 @@
-import {routineMeta} from './routine-catalog.js?v=0.32';
-import {CRITERIA,measureBehavior,reviewedRows,ownerCriterion as ownerDimension} from './behavior-criteria.js?v=0.32';
-import {sequenceReading} from './behavior-sequences.js?v=0.32';
+import {routineMeta} from './routine-catalog.js?v=0.33';
+import {CRITERIA,measureBehavior,reviewedRows,ownerCriterion as ownerDimension} from './behavior-criteria.js?v=0.33';
+import {sequenceReading} from './behavior-sequences.js?v=0.33';
 
 export const CONDITION_FIELDS=[
   ['place','Entorno',[['','Sin indicar'],['home','Casa'],['quiet','Exterior tranquilo'],['busy','Exterior con actividad'],['other','Otro lugar']]],

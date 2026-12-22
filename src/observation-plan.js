@@ -1,5 +1,5 @@
-import {reviewedRows} from './behavior-criteria.js?v=0.32';
-import {EXTRA_SCENARIOS,extraOptions,routineMeta} from './routine-catalog.js?v=0.32';
+import {reviewedRows} from './behavior-criteria.js?v=0.33';
+import {EXTRA_SCENARIOS,extraOptions,routineMeta} from './routine-catalog.js?v=0.33';
 // Suggested collection targets are practical prompts, never diagnostic thresholds.
 const BASE_SCENARIOS=[
   {id:'rest',title:'Descanso en casa',context:'Descanso',priority:1,days:2,duration:'30–60 segundos',
