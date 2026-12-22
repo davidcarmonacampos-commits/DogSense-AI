@@ -1,6 +1,7 @@
-import * as db from './storage.js?v=0.28';
-import {SCENARIOS,scenarioById,localDay,validDay,planFor,nextStep,repeatedPatterns,fingerprintBlob,ownerOptions,ownerPatterns,contextInsight,tailoredScenario} from './observation-plan.js?v=0.28';
-import {narrate} from './narrator.js?v=0.28';
+import * as db from './storage.js?v=0.29';
+import {SCENARIOS,scenarioById,localDay,validDay,planFor,nextStep,repeatedPatterns,fingerprintBlob,ownerOptions,ownerPatterns,contextInsight,tailoredScenario} from './observation-plan.js?v=0.29';
+import {narrate} from './narrator.js?v=0.29';
+import {CRITERIA,SOURCES,STIMULI,ownerCriterion,normalizeOwnerMeasure,profileEvidence,reviewedRows} from './behavior-criteria.js?v=0.29';
 
 const el=(parent,tag,text='',cls='')=>{
   const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;
@@ -9,7 +10,7 @@ const button=(parent,text,fn,cls='')=>{
   const b=el(parent,'button',text,cls);b.type='button';b.onclick=()=>void fn(b);return b;
 };
 const field=(parent,label,tag='input')=>{
-  const l=el(parent,'label',label),n=document.createElement(tag);l.append(n);return n;
+  const l=el(parent,'label',label),n=document.createElement(tag);n.setAttribute('aria-label',label);l.append(n);return n;
 };
 function option(select,value,label){
   const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);
@@ -108,18 +109,52 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
       }
     }
     fillSigns(scenario.id,existing?.observation?.ownerSigns||[]);
+    const extra=el(f,'details','','plan-panel');
+    el(extra,'summary','Añadir medidas opcionales');
+    el(extra,'p','Cuenta ocasiones comparables. Por ejemplo, de tres encuentros habituales, en dos ladró. Registra una respuesta como máximo por oportunidad. Deja en blanco lo que no observaste.','muted');
+    const savedMeasure=existing?.observation?.measure||{};
+    const behavior=field(extra,'Conducta que estás contando','select');
+    function fillBehaviors(id,value=''){
+      behavior.replaceChildren();option(behavior,'','Sin contar');
+      for(const [key,label] of ownerOptions(id))if(ownerCriterion(id,key))option(behavior,key,label);
+      behavior.value=value;
+    }
+    fillBehaviors(scenario.id,savedMeasure.behavior||'');
+    const opportunities=field(extra,'Oportunidades observadas');opportunities.type='number';opportunities.min='1';opportunities.step='1';
+    const occurrences=field(extra,'Oportunidades en las que ocurrió');occurrences.type='number';occurrences.min='0';occurrences.step='1';
+    const stimulus=field(extra,'Estímulo principal','select');for(const [v,t] of STIMULI)option(stimulus,v,t);
+    const stimulusDetail=field(extra,'Detalle del estímulo o señal (opcional)');stimulusDetail.maxLength=120;
+    stimulusDetail.value=savedMeasure.stimulusDetail||'';
+    const distance=field(extra,'Distancia aproximada en metros, si la conoces');distance.type='number';distance.min='0';distance.step='any';
+    const resumed=field(extra,'¿Volvió a la actividad anterior?','select');
+    for(const [v,t] of [['unknown','Sin observar'],['yes','Sí'],['no','No durante el fragmento']])option(resumed,v,t);
+    const seconds=field(extra,'Segundos hasta retomar, si lo observaste');seconds.type='number';seconds.min='0';seconds.step='any';
+    for(const [input,key] of [[opportunities,'opportunities'],[occurrences,'occurrences'],[distance,'distance'],[seconds,'seconds']])
+      input.value=savedMeasure[key]??'';
+    stimulus.value=savedMeasure.stimulus||'unknown';resumed.value=savedMeasure.resumed||'unknown';
+    function toggleSeconds(){seconds.disabled=resumed.value!=='yes';if(seconds.disabled)seconds.value='';}
+    resumed.onchange=toggleSeconds;toggleSeconds();
     if(situation)situation.onchange=()=>{
       const s=tailoredScenario(scenarioById(situation.value),active);
       question.querySelector('label').firstChild.textContent=s.question+' (opcional)';
+      note.setAttribute('aria-label',s.question+' (opcional)');
       prompt.textContent=s.prompt;duration.textContent='Duración orientativa · '+s.duration;care.textContent=s.care;
       fillSigns(s.id,existing?.observation?.scenarioId===s.id?existing.observation.ownerSigns||[]:[]);
+      const m=existing?.observation?.scenarioId===s.id?savedMeasure:{};
+      fillBehaviors(s.id,m.behavior||'');
+      for(const [input,key] of [[opportunities,'opportunities'],[occurrences,'occurrences'],[distance,'distance'],[seconds,'seconds']])
+        input.value=m[key]??'';
+      stimulus.value=m.stimulus||'unknown';stimulusDetail.value=m.stimulusDetail||'';resumed.value=m.resumed||'unknown';toggleSeconds();
     };
     const tools=el(f,'div','','tools'),msg=el(f,'p','','muted');msg.setAttribute('role','status');
     function observation(){
       if(date.value&&!validDay(date.value)){msg.textContent='Elige una fecha válida que no sea futura.';return null;}
       const s=scenarioById(situation?.value||scenario.id);
+      const measured=normalizeOwnerMeasure({behavior:behavior.value,opportunities:opportunities.value,
+        occurrences:occurrences.value,stimulus:stimulus.value,stimulusDetail:stimulusDetail.value,distance:distance.value,resumed:resumed.value,seconds:seconds.value});
+      if(measured.error){extra.open=true;msg.textContent=measured.error;return null;}
       return {profileId:active.id,profileName:active.name,scenarioId:s.id,observedOn:date.value,notes:note.value.trim(),
-        ownerSigns:[...signList.querySelectorAll('input:checked')].map(i=>i.value)};
+        ownerSigns:[...signList.querySelectorAll('input:checked')].map(i=>i.value),measure:measured.value};
     }
     if(existing){
       const save=el(tools,'button','Guardar vínculo','primary');save.type='submit';
@@ -160,7 +195,7 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
     }
   }
   function showPatterns(parent,scenario){
-    const result=repeatedPatterns(scenario.items,c=>narrate(c.rows||[],{targetId:c.report?.targetId,name:active.name}));
+    const result=repeatedPatterns(scenario.items,c=>narrate(reviewedRows(c.rows||[],c.annotations||[],c.report?.targetId),{targetId:c.report?.targetId,name:active.name}));
     const owner=ownerPatterns(scenario);
     if(result.dayCount<2&&!owner.length)return;
     const box=el(parent,'div','','pattern-box');
@@ -171,6 +206,63 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
     if(!result.patterns.length)el(box,'p','Todavía no aparecen señales repetidas comparables en días distintos.');
     for(const p of result.patterns)el(box,'p','En '+p.days.length+' de '+result.dayCount+' días con señales revisables aparece esta señal estimada · '+p.description+'.');
     el(box,'p','Las escenas y la cámara pueden variar. Revisa las imágenes y el contexto antes de sacar conclusiones.','muted');
+  }
+  function criteriaPanel(parent,plan){
+    const panel=el(parent,'details','','plan-panel criteria-panel');
+    el(panel,'summary','Perfil de criterios observables');
+    el(panel,'p','Consulta las medidas y notas por dimensión. Las muestras del vídeo y las observaciones del dueño se muestran por separado.','muted');
+    let ready=false;
+    panel.ontoggle=()=>{
+      if(!panel.open||ready)return;ready=true;
+      const evidence=profileEvidence(plan);
+      const clips=new Map(plan.flatMap(s=>s.items.map(e=>[e.clip.id,e.clip])));
+      function source(parent,id){
+        const clip=clips.get(id);if(clip)button(parent,'Abrir registro',()=>openSaved(clip,!!clip.report),'subtle');
+      }
+      for(const c of CRITERIA){
+        const d=el(panel,'details','','criterion-item');el(d,'summary',c.name);
+        el(d,'p',c.method,'muted');el(d,'p',c.description);
+        const e=evidence[c.id];
+        if(!e.days.size)el(d,'p','Sin registros comparables todavía.','muted');
+        else el(d,'p',e.days.size+' día(s) con registros disponibles.','progress-label');
+        const notes=new Map();
+        for(const n of e.notes){
+          const key=n.scenarioId+'|'+n.sign;
+          const item=notes.get(key)||{label:ownerOptions(n.scenarioId).find(([v])=>v===n.sign)?.[1],scenario:n.scenario,days:new Set()};
+          item.days.add(n.day);notes.set(key,item);
+        }
+        for(const n of notes.values())el(d,'p','Según tus notas · '+n.scenario+' · '+n.label+' en '+n.days.size+' día(s).');
+        for(const m of e.counts){
+          const label=ownerOptions(m.scenarioId).find(([v])=>v===m.behavior)?.[1]||m.behavior;
+          const stim=STIMULI.find(([v])=>v===m.stimulus)?.[1]||'Sin indicar';
+          const line=el(d,'div','','story-moment');
+          el(line,'p','Según tus notas · '+dateLabel(m.day)+' · '+label+' · '+m.occurrences+' de '+m.opportunities+' oportunidades · '+stim+
+            (m.distance!==null&&m.distance!==undefined?' · '+m.distance+' m aproximados':'')+
+            (m.stimulusDetail?' · '+m.stimulusDetail:'')+'.');
+          source(line,m.clipId);
+        }
+        for(const m of e.returns){
+          const line=el(d,'div','','story-moment');
+          el(line,'p','Según tus notas · '+dateLabel(m.day)+' · '+(m.resumed==='yes'?'retomó la actividad':'no retomó durante el fragmento')+
+            (m.resumed==='yes'&&m.seconds!=null?' tras unos '+m.seconds+' s':'')+'.');
+          source(line,m.clipId);
+        }
+        for(const a of e.audio)el(d,'p','Audio del entorno · '+dateLabel(a.day)+' · '+a.scenario+' · '+a.label+' en '+a.count+' de '+a.eligible+' muestras clasificadas. Fuente sin identificar.');
+        for(const v of e.video){
+          const text=v.eligible!==undefined?v.label+' · '+v.count+' de '+v.eligible+' '+v.unit:
+            v.status==='change'?'Cambio postural tras una marca'+(v.returned!==null?' y retorno aproximado':' sin retorno observado en el tramo'):
+              'Sin cambio postural suficiente en las muestras disponibles';
+          const line=el(d,'div','','story-moment');
+          el(line,'p','Vídeo · '+dateLabel(v.day)+' · '+v.scenario+' · '+text+'.');
+          source(line,v.clipId);
+        }
+        el(d,'p',c.limit,'safety-note');
+        for(const id of c.sources){
+          const a=el(d,'a',SOURCES[id].name);a.href=SOURCES[id].url;a.target='_blank';a.rel='noopener';
+          el(d,'br');
+        }
+      }
+    };
   }
   async function render(){
     const token=++run;
@@ -202,6 +294,7 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
         el(summary,'p',covered.map(s=>s.title).join(' · '),'muted');
       }else el(summary,'p','Todavía no hay vídeos con señales suficientes vinculados a este perfil. Empieza por una rutina sencilla.');
       el(summary,'p','Las observaciones describen escenas concretas. Para entender cambios, compara el contexto y tus notas.','muted');
+      criteriaPanel(root,plan);
       const intro=el(root,'section','','narration');
       el(intro,'p','SIGUIENTE PASO','eyebrow');
       if(next){

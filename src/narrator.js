@@ -1,4 +1,4 @@
-import {jointAngle,poseSignals} from './analysis.js?v=0.28';
+import {jointAngle,poseSignals} from './analysis.js?v=0.29';
 
 const visible=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.score>=.4;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);

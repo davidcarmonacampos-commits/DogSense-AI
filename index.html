@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f3ea">
   <title>DogSense AI</title>
-  <link rel="stylesheet" href="./style.css?v=0.28">
+  <link rel="stylesheet" href="./style.css?v=0.29">
 </head>
 <body>
 <header class="brand">
@@ -146,6 +146,12 @@
       </ul>
       <p class="muted">Las sesiones son ejemplos de observación. Las técnicas de sus autores no están validadas por DogSense. Revisa las condiciones de cada archivo.</p>
     </details>
+    <details><summary>Criterios de observación y fuentes científicas</summary>
+      <p>Los estudios orientan las dimensiones que conviene observar. DogSense utiliza reglas experimentales propias para las imágenes y registra por separado lo que indica el dueño.</p>
+      <p>Los umbrales de visión y las interpretaciones requieren validación independiente. No permiten diagnosticar ni predecir la conducta de un perro.</p>
+      <ul id="scienceSources"></ul>
+      <button data-page="plan">Ver perfil de criterios</button>
+    </details>
     <details><summary>Método y fuentes</summary><p>Las reglas visuales son experimentales. El nivel sonoro es una medida de energía y no identifica vocalizaciones.</p>
       <p><a href="https://github.com/open-mmlab/mmpose" target="_blank" rel="noopener">MMPose y RTMPose</a><br>
       <a href="https://github.com/AlexTheBad/AP-10K" target="_blank" rel="noopener">AP-10K</a><br>
@@ -159,7 +165,7 @@
     <img id="avatarPreview" alt="Foto de perfil" hidden>
     <button id="removeAvatar" class="subtle">Quitar foto</button>
     <p class="muted">La foto permanece en este navegador.</p>
-    <p>DogSense AI · versión 0.28</p>
+    <p>DogSense AI · versión 0.29</p>
   </section>
 </main>
 <nav class="bottom" aria-label="Navegación principal">
@@ -169,6 +175,6 @@
   <button data-page="diary"><b aria-hidden="true">▤</b>Diario</button>
   <button data-page="guide"><b aria-hidden="true">◇</b>Guía</button>
 </nav>
-<script type="module" src="./src/app.js?v=0.28"></script>
+<script type="module" src="./src/app.js?v=0.29"></script>
 </body>
 </html>

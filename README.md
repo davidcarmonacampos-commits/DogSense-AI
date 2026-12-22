@@ -1,6 +1,6 @@
 # DogSense AI
 
-Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.28 presenta una narración en español, momentos revisables y explicaciones provisionales. Conserva la selección de trayectorias, los ejemplos y el seguimiento manual.
+Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.29 incorpora criterios observables con fuentes, medidas de muestras, preguntas opcionales y un perfil por dimensiones. Conserva la selección de trayectorias, los ejemplos y el seguimiento manual.
 
 ## Uso
 
@@ -24,12 +24,20 @@ Como punto de partida se sugieren dos días para varias rutinas y tres para pase
 
 La aplicación ofrece preguntas para interpretar las escenas y comparar notas. No identifica clínicamente el miedo, la agresividad ni la ansiedad. No provoques encuentros ni prolongues ausencias para grabar. Si observas angustia o riesgo de mordida, evita repetir la situación y busca orientación profesional. Los perfiles y registros se guardan en IndexedDB en este navegador. La aplicación no sincroniza estos datos entre dispositivos.
 
+## Criterios de observación
+
+En **Plan** abre **Perfil de criterios observables** para revisar dimensiones, fuentes y registros. Las medidas opcionales permiten indicar una conducta concreta, oportunidades, contexto y tiempo hasta retomar una actividad. También hay propuestas para señales ya conocidas y cuidados habituales aceptados por el perro.
+
+En el informe de vídeo, **Medidas observables** muestra recuentos de muestras evaluables y permite abrir momentos de apoyo. Las marcas temporales requieren una referencia previa estable y muestras posteriores próximas para describir cambios posturales. Las medidas se pueden exportar junto con el informe. Los criterios son experimentales y no ofrecen puntuaciones clínicas ni de personalidad validadas.
+
+La bibliografía, definiciones, umbrales y validación pendiente se detallan en [criterios de observación](docs/criterios.md). La guía de la aplicación enlaza los estudios originales.
+
 ## Interpretación y límites
 
 - YOLOX-S localiza perros y personas. Si no se puede cargar, la aplicación intenta usar COCO-SSD. Los identificadores son trayectorias temporales y pueden cambiar con movimientos bruscos u oclusiones.
 - RTMPose AP-10K estima 17 puntos corporales. El modelo no incluye orejas, párpados, mirada exacta ni movimiento completo de la cola. Las reglas son heurísticas de imagen en dos dimensiones.
 - Si se selecciona un perro manualmente, un comparador de regiones de imagen intenta seguirlo. La marca es una indicación humana. Una coincidencia visual puede corresponder al fondo o a otro objeto.
-- Las sugerencias de atención o posible reactividad requieren evidencia temporal cercana. Un ladrido puede proceder de otro animal. La perspectiva afecta a las distancias aparentes. La aplicación no confirma emociones, intención, diagnósticos clínicos ni tensión de la correa.
+- Las sugerencias de atención requieren señales repetidas. La coincidencia con sonidos cercanos no confirma reactividad. Un ladrido puede proceder de otro animal. La perspectiva afecta a las distancias aparentes. La aplicación no confirma emociones, intención, diagnósticos clínicos ni tensión de la correa.
 - La narración se construye con reglas sobre señales observadas, sin enviar vídeos a un servicio de generación de texto. El movimiento se estima comparando regiones del fondo y se omite si no hay suficiente acuerdo. Giros de cámara, zoom, oclusiones y errores del detector pueden impedirlo o introducir errores. Las explicaciones son hipótesis para revisar.
 - YAMNet clasifica fragmentos de audio alrededor de cada muestra. La decodificación local se limita a archivos de 80 MB y 10 minutos. Si falla, la parte visual sigue disponible y el informe indica la limitación.
 - Las puntuaciones y umbrales no son probabilidades clínicas. Se necesitan más vídeos autorizados, anotaciones independientes y pruebas con distintos perros y condiciones para medir precisión.

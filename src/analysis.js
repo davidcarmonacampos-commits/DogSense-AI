@@ -1,4 +1,4 @@
-export const VERSION = '0.28';
+export const VERSION = '0.29';
 export const JOINTS = ['ojo izquierdo','ojo derecho','nariz','cuello','base de cola','hombro izquierdo','codo izquierdo','pata delantera izquierda','hombro derecho','codo derecho','pata delantera derecha','cadera izquierda','rodilla izquierda','pata trasera izquierda','cadera derecha','rodilla derecha','pata trasera derecha'];
 export const LINKS = [[0,1],[0,2],[1,2],[2,3],[3,4],[3,5],[5,6],[6,7],[3,8],[8,9],[9,10],[4,11],[11,12],[12,13],[4,14],[14,15],[15,16]];
 const center = b => [b[0]+b[2]/2,b[1]+b[3]/2];
@@ -167,8 +167,8 @@ export function phaseInterpretation(samples){
   const barks=samples.filter(s=>s.sounds.some(x=>x==='ladrido'||x==='ladrido breve'));
   const close=directed.some(d=>barks.some(b=>Math.abs(d.time-b.time)<=1.6));
   if(close&&directed.length>=2)return {
-    label:'Posible reactividad ante otro perro',
-    reason:'Hay orientación estimada hacia otro perro y sonidos compatibles con ladridos en momentos próximos.',
+    label:'Orientación y sonido próximos',
+    reason:'Hay orientación estimada hacia otro perro y sonidos compatibles con ladridos en momentos próximos. Se desconoce la fuente del sonido.',
     check:'Comprueba quién ladra y si el perro se acerca, se aleja o tensa la correa.'
   };
   if(directed.length>=2)return {

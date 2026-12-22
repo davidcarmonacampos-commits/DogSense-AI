@@ -75,3 +75,7 @@ textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:12px
 .sign-list label{font-size:14px;font-weight:500;align-items:flex-start!important}
 .sign-list input{flex:none}
 .context-reading{border-top:1px solid var(--line);margin-top:12px;padding-top:2px}
+.criteria-metrics,.criterion-item{border-radius:14px;padding:12px;margin:10px 0}
+.criterion-item p{margin:8px 0}
+.criterion-item a{font-size:13px}
+.criteria-panel .criterion-item{background:#f9fbf6}

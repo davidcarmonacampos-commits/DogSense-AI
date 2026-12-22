@@ -57,7 +57,7 @@ test('a provisional reaction requires repeated directed evidence and nearby audi
   const rows=[row(0,[dog(1),dog(2,-60)]),row(1,[dog(1),dog(2,-60)])];
   rows[0].soundTags=[{label:'ladrido',score:.8}];
   const s=summarize(rows,{duration:2,targetId:1});
-  assert.equal(s.phases[0].interpretation?.label,'Posible reactividad ante otro perro');
+  assert.equal(s.phases[0].interpretation?.label,'Orientación y sonido próximos');
   rows[0].soundTags=[];
   assert.equal(summarize(rows,{duration:2,targetId:1}).phases[0].interpretation?.label,'Posible atención hacia otro perro');
 });

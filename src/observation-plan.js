@@ -1,3 +1,4 @@
+import {reviewedRows} from './behavior-criteria.js?v=0.29';
 // Suggested collection targets are practical prompts, never diagnostic thresholds.
 export const SCENARIOS=[
   {id:'rest',title:'Descanso en casa',context:'Descanso',priority:1,days:2,duration:'30–60 segundos',
@@ -35,7 +36,15 @@ export const SCENARIOS=[
   {id:'meal',title:'Rutina de comida',context:'En casa',priority:3,days:2,duration:'30–60 segundos',
     prompt:'Desde cierta distancia, graba una parte de su rutina habitual de comida si resulta seguro.',
     question:'¿Qué había alrededor y qué hizo al terminar?',
-    care:'No toques el cuenco ni le quites comida para probar su reacción.'}
+    care:'No toques el cuenco ni le quites comida para probar su reacción.'},
+  {id:'training',title:'Señales ya conocidas',context:'En casa',priority:3,days:2,duration:'30–60 segundos',
+    prompt:'Si ya practica una señal conocida y participa de buena gana, guarda un fragmento de su rutina habitual.',
+    question:'¿Qué señal conocía, qué ayuda recibió y qué había alrededor?',
+    care:'Usa refuerzo positivo y deja que se retire. Evita repetir la señal para completar una cifra.'},
+  {id:'handling',title:'Cuidados cotidianos',context:'En casa',priority:3,days:2,duration:'20–60 segundos',
+    prompt:'Si acepta un cuidado habitual, como un cepillado suave, graba desde cierta distancia.',
+    question:'¿Qué cuidado era y pudo apartarse o hacer una pausa?',
+    care:'Detén el contacto si se aparta o muestra incomodidad. No pruebes su reacción tocando una zona dolorosa.'}
 ];
 const COMMON=[['calm','Parecía tranquilo'],['unclear','No estoy seguro']];
 const SIGNS={
@@ -47,7 +56,9 @@ const SIGNS={
   alone:[['settle','Descansó'],['door','Permaneció cerca de la puerta'],['vocal','Ladró o gimió'],['distress','Mostró señales de angustia']],
   encounter:[['orient','Se orientó hacia el estímulo'],['bark','Ladró'],['pull','Tiró de la correa'],['avoid','Se alejó'],['approach','Se acercó'],['risk','Hubo riesgo de mordida']],
   sound:[['orient','Se orientó hacia el sonido'],['bark','Ladró'],['avoid','Se alejó'],['settle','Volvió a su actividad'],['distress','Parecía incómodo']],
-  meal:[['eat','Comió con normalidad'],['pause','Se detuvo'],['avoid','Se apartó'],['risk','Hubo riesgo de mordida']]
+  meal:[['eat','Comió con normalidad'],['pause','Se detuvo'],['avoid','Se apartó'],['risk','Hubo riesgo de mordida']],
+  training:[['respond','Respondió a la señal conocida'],['delayed','Respondió tras una pausa'],['distract','Se orientó a otra cosa'],['avoid','Se apartó']],
+  handling:[['avoid','Se apartó del contacto'],['distress','Parecía incómodo'],['risk','Hubo riesgo de mordida']]
 };
 export const scenarioById=id=>SCENARIOS.find(s=>s.id===id)||null;
 export function ownerOptions(id){return [...(SIGNS[id]||[]),...COMMON];}
@@ -68,7 +79,7 @@ export function videoEvidence(clip){
   if(r.kind!=='video'||r.targetId==null||!Array.isArray(clip.rows))return 'review';
   if((r.tracks?.length||0)>1&&r.requestedTarget==null)return 'review';
   const times=new Set();
-  for(const row of clip.rows){
+  for(const row of reviewedRows(clip.rows,clip.annotations||[],r.targetId)){
     if(!Number.isFinite(row.time)||row.quality?.lowLight||row.quality?.lowDetail)continue;
     const d=(row.dogs||[]).find(x=>x.trackId===r.targetId),p=d?.points;
     if(p?.length===17&&[2,3,4].every(i=>p[i]&&Number.isFinite(p[i].x)&&Number.isFinite(p[i].y)&&p[i].score>=.4)&&
@@ -102,7 +113,9 @@ export function planFor(profile,clips){
     const days=[...new Set(items.filter(e=>e.state==='reviewable'&&e.day).map(e=>e.day))].sort();
     const skipped=(profile.skippedContexts||[]).includes(s.id)||(s.id==='alone'&&profile.alone==='no');
     const paused=s.id==='alone'&&aloneDistress?'Se ha anotado angustia al quedarse solo. Evita nuevas ausencias para grabar y consulta con un profesional.':
-      risk&&['encounter','social','play','meal'].includes(s.id)?'Se ha anotado riesgo de mordida. Evita preparar estas situaciones y consulta con un profesional.':'';
+      risk&&['encounter','social','play','meal','handling','training'].includes(s.id)?'Se ha anotado riesgo de mordida. Evita preparar estas situaciones y consulta con un profesional.':
+      s.id==='handling'&&entries.some(e=>e.scenarioId==='handling'&&(e.clip.observation.ownerSigns||[]).includes('distress'))?
+        'Has anotado incomodidad durante los cuidados. Evita repetir el contacto y consulta al veterinario si puede haber dolor.':'';
     return {...s,suggestedDays:s.days,priority:s.id==='encounter'&&walkReaction?1.5:s.priority,items,days,skipped,paused,
       pending:items.filter(e=>e.state==='pending'||e.state==='review'||(e.state==='reviewable'&&!e.day)).length,
       duplicates:items.filter(e=>e.state==='duplicate').length,remaining:Math.max(0,s.days-days.length)};

@@ -1,10 +1,11 @@
-import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.28';
-import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.28';
-import * as db from './storage.js?v=0.28';
-import {audioClassifier} from './audio-classifier.js?v=0.28';
-import {narrate,storyTime} from './narrator.js?v=0.28';
-import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.28';
-import {scenarioById,fingerprintBlob,contextualReading,visualReading} from './observation-plan.js?v=0.28';
+import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.29';
+import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.29';
+import * as db from './storage.js?v=0.29';
+import {audioClassifier} from './audio-classifier.js?v=0.29';
+import {narrate,storyTime} from './narrator.js?v=0.29';
+import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.29';
+import {scenarioById,fingerprintBlob,contextualReading,visualReading,ownerLabel} from './observation-plan.js?v=0.29';
+import {SOURCES,STIMULI,measureAcoustics,measureBehavior,markedSequences,interpretEvidence,reviewedRows} from './behavior-criteria.js?v=0.29';
 const $=id=>document.getElementById(id);
 const video=$('video'),image=$('image'),overlay=$('overlay');
 let page='home',phase='choice',mode='',epoch=0,stream=null,recording=null;
@@ -460,7 +461,7 @@ async function analyzeClip(){
             status('Analizando sonidos · '+Math.round(100*(i+1)/rows.length)+' %');
           }
           audioStatus='Clasificación acústica por muestras';
-        }catch(e){check(signal);audioStatus='Clasificación acústica interrumpida';}
+        }catch(e){check(signal);audioStatus='Clasificación acústica interrumpida. Revisa la conexión y vuelve a intentarlo.';}
       }
     }
     check(signal);
@@ -529,15 +530,18 @@ function updateReportTarget(report,id){
   renderReport(next);
 }
 function reportSubject(report){
+  if((report.tracks?.length||0)>1&&report.requestedTarget==null)return '';
   const saved=clip?.subject;
   if(saved&&saved.trackId===report.targetId)return saved.name;
   if(clip?.observation?.profileName&&report.targetId!=null&&
     ((report.tracks?.length===1)||report.requestedTarget!=null))return planUI.nameFor(clip.observation.profileId)||clip.observation.profileName;
   return clip?.name?.startsWith('Mica-')&&report.tracks?.length===1?'Mica':'';
 }
+function reviewData(report){return reviewedRows(clip?.rows||rows,clip?.annotations||[],report.targetId);}
 function renderNarrative(parent,report){
   const name=reportSubject(report);
-  const story=narrate(clip?.rows||rows,{targetId:report.targetId,name,kind:report.kind});
+  const target=(report.tracks?.length||0)>1&&report.requestedTarget==null?null:report.targetId;
+  const story=narrate(reviewData(report),{targetId:target,name,kind:report.kind});
   const card=addText(parent,'section','','narration');
   addText(card,'p',report.kind==='photo'?'Lectura de la imagen':'Narración del comportamiento','eyebrow');
   addText(card,'p',story.overview,'story-overview');
@@ -547,6 +551,17 @@ function renderNarrative(parent,report){
     addText(context,'h3','Lectura de la situación · '+reading.title);
     if(reading.notes)addText(context,'p',reading.notes);
     if(reading.freeNote)addText(context,'p','Tu nota · '+reading.freeNote,'muted');
+    const m=clip?.observation?.measure;
+    if(m){
+      const label=ownerLabel(clip.observation.scenarioId,m.behavior);
+      const stimulus=STIMULI.find(([v])=>v===m.stimulus)?.[1];
+      if(label&&Number.isInteger(m.opportunities)&&m.opportunities>0)
+        addText(context,'p','Según tu registro · '+label+' en '+m.occurrences+' de '+m.opportunities+' oportunidades'+
+          (stimulus?' · '+stimulus:'')+'.','muted');
+      if(['yes','no'].includes(m.resumed))
+        addText(context,'p','Según tu registro · '+(m.resumed==='yes'?'retomó la actividad':'no retomó durante el fragmento')+
+          (m.resumed==='yes'&&m.seconds!=null?' tras unos '+m.seconds+' s':'')+'.','muted');
+    }
     if(reading.possibility)addText(context,'p',reading.possibility);
     if(reading.caution)addText(context,'p',reading.caution,'muted');
     addText(context,'p','Para interpretar mejor, comprueba esto. '+reading.check,'muted');
@@ -613,8 +628,56 @@ function renderNarrative(parent,report){
     const messageForName=addText(settings,'p','','muted');messageForName.setAttribute('role','status');
   }
 }
+function renderCriteria(parent,report){
+  if(report.kind!=='video')return;
+  const data=reviewData(report),measured=measureBehavior(data,report);
+  const excluded=data.filter(r=>r.quality?.reviewExcluded).length;
+  if(excluded)addText(parent,'p',excluded+' muestras visuales excluidas tras tus correcciones.','muted');
+  const card=addText(parent,'section','','narration criteria-report');
+  addText(card,'h3','Medidas observables');
+  addText(card,'p',measured.usable+' de '+measured.total+' muestras con puntos corporales básicos evaluables. Las cifras describen las muestras, con posibles errores de detección.','muted');
+  const sounds=measureAcoustics(data,report);
+  if(sounds.length){
+    const audio=addText(card,'details','','criteria-metrics');addText(audio,'summary','Sonidos estimados');
+    addText(audio,'p','El modelo no identifica la fuente del sonido.','muted');
+    for(const m of sounds){
+      const row=addText(audio,'div','','story-moment');addText(row,'strong',m.label);
+      addText(row,'p',m.count+' de '+m.eligible+' muestras acústicas clasificadas.');
+      if(mode==='video'&&video.src){
+        const b=addText(row,'button','Ver momento · '+timeLabel(m.example));b.onclick=()=>jumpTo(m.example);
+      }
+    }
+  }
+  if(measured.ambiguous){
+    addText(card,'p','Selecciona la trayectoria del perro antes de interpretar estas medidas.');return;
+  }
+  if(!measured.metrics.length)addText(card,'p','No hay medidas comparables suficientes en este tramo.');
+  for(const reading of interpretEvidence(measured)){
+    addText(card,'p',reading.text);
+    if(mode==='video'&&video.src){
+      const b=addText(card,'button','Ver señal · '+timeLabel(reading.time));b.onclick=()=>jumpTo(reading.time);
+    }
+  }
+  const order=['dog','person','moving','stationary','sit','stand'];
+  const metrics=measured.metrics.slice().sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
+  const list=addText(card,'details','','criteria-metrics');addText(list,'summary','Ver medidas y muestras');
+  for(const m of metrics){
+    const row=addText(list,'div','','story-moment');
+    addText(row,'strong',m.label);
+    addText(row,'p',m.count+' de '+m.eligible+' '+m.unit+'.');
+    if(m.example!==null&&mode==='video'&&video.src){
+      const b=addText(row,'button','Ver muestra · '+timeLabel(m.example));b.onclick=()=>jumpTo(m.example);
+    }
+  }
+  addText(card,'p','Estas medidas son experimentales. La orientación no confirma emoción o intención.','muted');
+}
 function renderReport(report){
   stopSpeech();
+  const cleaned=reviewData(report);
+  if(report.kind==='video'&&cleaned.some(r=>r.quality?.reviewExcluded)){
+    report={...report,...summarize(cleaned,{duration:report.duration,marks:clip?.marks||report.events||[],
+      kind:report.kind,range:report.range,sampling:report.sampling,targetId:report.requestedTarget}),version:report.version};
+  }
   const reportRoot=$('report');let root=reportRoot;root.replaceChildren();root.hidden=false;
   addText(root,'h2',report.kind==='photo'?'Lo que se observa en la foto':
     'Así se ha comportado '+(reportSubject(report)||'el perro'));
@@ -643,6 +706,7 @@ function renderReport(report){
     }
   }
   renderNarrative(reportRoot,report);
+  renderCriteria(reportRoot,report);
   if(isVideoClip(clip)){
     const link=addText(reportRoot,'button',clip.observation?'Editar situación y notas':'Vincular al plan de observación');
     link.onclick=()=>void planUI.openLink(clip.id,true);
@@ -653,7 +717,8 @@ function renderReport(report){
   addText(root,'p','Estimaciones experimentales para revisar con las imágenes. Los identificadores son temporales.','muted');
   if(!((clip?.rows||rows).some(r=>r.sceneMotion)))
     addText(root,'p','No hay estimaciones de movimiento de la escena disponibles. Reanalizar el vídeo puede aportar información adicional si el fondo se distingue.','muted');
-  if(report.targetId==null)addText(root,'p','No hay un perro dominante claramente seguido. Selecciona una trayectoria para revisar sus señales.');
+  const ambiguous=(report.tracks?.length||0)>1&&report.requestedTarget==null;
+  if(report.targetId==null||ambiguous)addText(root,'p','Selecciona una trayectoria para revisar las señales del perro.');
   else addText(root,'p','Trayectoria seleccionada · '+trackLabel(report.targetId)+' · '+report.targetCount+' de '+report.frames+' muestras.');
   if(report.sampling?.step>3)addText(root,'p','El vídeo completo se ha muestreado de forma espaciada. Analiza un tramo más corto para estudiar reacciones rápidas.','muted');
   if(report.range&&report.kind==='video')addText(root,'p','Tramo '+timeLabel(report.range.start)+'–'+timeLabel(report.range.end)+' · paso aproximado '+(report.sampling?.step||0).toFixed(1)+' s.','muted');
@@ -662,7 +727,7 @@ function renderReport(report){
   if(report.poseUsed===false)addText(root,'p','El análisis corporal no estaba disponible o se desactivó.','muted');
   const detectors=[...new Set((clip?.rows||rows).map(r=>r.detector).filter(Boolean))];
   if(detectors.length)addText(root,'p','Detector visual · '+detectors.join(', ')+'.','muted');
-  if(report.kind!=='photo'){
+  if(report.kind!=='photo'&&!ambiguous){
     addText(root,'h3','Qué se observa por intervalos');
     for(const p of report.phases){
       const box=addText(root,'div','','phase');addText(box,'strong',timeLabel(p.start)+'–'+timeLabel(p.end));
@@ -696,22 +761,30 @@ function renderReport(report){
         };
       }
     }
-  }else if(report.phases?.length){
+  }else if(report.kind==='photo'&&report.phases?.length){
     const signals=report.phases.flatMap(p=>p.signals||[]);
     addText(root,'p',signals.length?signals.map(s=>s.label).join(' · '):'No hay señales corporales suficientes en esta imagen.');
   }
-  const directed=report.phases?.some(p=>p.signals.some(s=>s.label.includes('otro perro')));
+  const directed=!ambiguous&&report.phases?.some(p=>p.signals.some(s=>s.label.includes('otro perro')));
   if(directed){
     addText(root,'h3','Interpretación provisional');
     addText(root,'p','La orientación estimada es compatible con atención hacia otro perro. Para valorar reactividad, revisa si aparecen ladridos, tirones o intentos de alejarse y qué ocurre después. Si hay tensión, aumenta la distancia y evita forzar el encuentro.');
   }
-  if(report.events?.length){
-    addText(root,'h3','Estímulos anotados');
-    for(const r of report.responses||[]){
-      const value=r.change===null?'Sin comparación suficiente.':'Cambio corporal estimado a '+timeLabel(r.change)+(r.recovery!==null?', con retorno aproximado a '+timeLabel(r.recovery)+'.':'; sin retorno confirmado.');
-      addText(root,'p',timeLabel(r.time)+' · '+r.label+' · '+value);
+  if(report.kind==='video'&&!ambiguous&&report.events?.length){
+    addText(root,'h3','Cambios cerca de marcas');
+    const events=markedSequences(reviewData(report),report,clip?.marks?.length?clip.marks:report.events);
+    for(const e of events){
+      const box=addText(root,'div','','phase');
+      addText(box,'strong',timeLabel(e.time)+' · '+e.label);
+      const message=e.status==='insufficient'?'Faltan muestras continuas o una referencia postural estable.':
+        e.status==='notObserved'?'No se observó un cambio postural suficiente en las muestras disponibles.':
+          'Cambio postural estimado en '+timeLabel(e.change)+(e.returned!==null?' y retorno aproximado en '+timeLabel(e.returned)+'.':' sin retorno confirmado en las muestras posteriores.');
+      addText(box,'p',message);
+      if(e.status!=='insufficient'&&video.src){
+        const b=addText(box,'button','Ver marca');b.onclick=()=>jumpTo(e.time);
+      }
     }
-    addText(root,'p','La proximidad temporal no demuestra causalidad.','muted');
+    addText(root,'p','La proximidad temporal no demuestra que la marca causara el cambio. Los umbrales son heurísticos.','muted');
   }
   addText(root,'p','El vídeo no confirma emociones, intención ni diagnóstico clínico. Si hay riesgo de mordida o cambios bruscos, consulta con un veterinario o profesional de conducta cualificado.','muted');
   const detail=addText(root,'details','');detail.id='feedbackPanel';addText(detail,'summary','Revisión y correcciones');
@@ -730,6 +803,7 @@ function renderReport(report){
   if(report.kind==='video'){
     const form=addText(detail,'div','','stack');
     addText(form,'h3','Corregir un momento concreto');
+    addText(form,'p','Al marcar una señal incorrecta se excluye la muestra visual próxima de las medidas y la narración. La grabación original se conserva.','muted');
     const tl=addText(form,'label','Segundo del vídeo');
     const ti=document.createElement('input');ti.id='feedbackTime';ti.type='number';ti.min='0';ti.max=String(report.duration);ti.step='.1';ti.value=String(Math.round((report.range?.start||0)*10)/10);tl.append(ti);
     const ll=addText(form,'label','Lo que observas');
@@ -738,22 +812,49 @@ function renderReport(report){
     const nl=addText(form,'label','Detalle');const note=document.createElement('textarea');note.rows=2;nl.append(note);
     const add=addText(form,'button','Guardar corrección');add.onclick=async()=>{
       const t=Number(ti.value);if(!clip||ti.value===''||!Number.isFinite(t)||t<0||t>report.duration){status('Indica un segundo válido.');return;}
+      if(sel.value==='Señal incorrecta'&&ambiguous){status('Selecciona primero la trayectoria del perro.');return;}
       const nearest=(clip.rows||rows).reduce((a,b)=>Math.abs(a.time-t)<Math.abs(b.time-t)?a:b,{time:Infinity});
+      const matched=Number.isFinite(nearest.time)&&Math.abs(nearest.time-t)<=Math.min(2.5,(report.sampling?.step||.8)/2+.05);
       const annotations=clip.annotations||[];
       const next=[...annotations,{time:t,label:sel.value,note:note.value,version:VERSION,targetId:report.targetId,
-        sampledTime:Number.isFinite(nearest.time)?nearest.time:null,date:Date.now()}];
-      try{await db.patchClip(clip.id,{annotations:next});clip.annotations=next;note.value='';addText(form,'p',timeLabel(t)+' · '+sel.value+(next.at(-1).note?' · '+next.at(-1).note:''));status('Corrección guardada en el diario.');}
+        sampledTime:matched?nearest.time:null,date:Date.now()}];
+      try{await db.patchClip(clip.id,{annotations:next});clip.annotations=next;
+        renderReport(clip.report||report);$('feedbackPanel').parentElement.open=true;$('feedbackPanel').open=true;
+        status(sel.value==='Señal incorrecta'&&!matched?'Nota guardada sin una muestra cercana para excluir.':'Corrección guardada en el diario.');
+      }
       catch{status('No se pudo guardar la corrección.');}
     };
-    for(const a of clip?.annotations||[])addText(form,'p',timeLabel(a.time)+' · '+a.label+(a.note?' · '+a.note:''));
+    for(const [index,a] of (clip?.annotations||[]).entries()){
+      const line=addText(form,'div','','story-moment');
+      addText(line,'p',timeLabel(a.time)+' · '+a.label+(a.note?' · '+a.note:''));
+      const remove=addText(line,'button','Quitar corrección');
+      remove.onclick=async()=>{
+        if(!confirm('¿Quitar esta corrección del diario?'))return;
+        const next=(clip.annotations||[]).filter((_,i)=>i!==index);
+        try{await db.patchClip(clip.id,{annotations:next});clip.annotations=next;
+          renderReport(clip.report||report);$('feedbackPanel').parentElement.open=true;$('feedbackPanel').open=true;status('Corrección eliminada.');
+        }catch{status('No se pudo quitar la corrección.');}
+      };
+    }
   }
   if(clip?.blob){
     const reanalyze=addText(reportRoot,'button','Reanalizar este archivo');
     reanalyze.onclick=()=>{showClip(clip,'Elige otro tramo o ajusta las opciones antes de analizar.');$('stage').scrollIntoView({block:'start'});};
   }
   const exportReport=addText(detail,'button','Exportar informe');
-  exportReport.onclick=()=>downloadItem({name:'DogSense-informe-'+Date.now()+'.json',
-    blob:new Blob([JSON.stringify({report,notes:clip?.notes||'',review:clip?.review||null,annotations:clip?.annotations||[],rows:clip?.rows||[]},null,2)],{type:'application/json'})});
+  exportReport.onclick=()=>{
+    // Legacy response estimates are replaced by the stricter marked sequences.
+    const {responses,...exported}=report;
+    const criteria=report.kind==='video'?{
+      version:'0.29',status:'experimental',measures:measureBehavior(reviewData(report),report),
+      acoustics:measureAcoustics(clip?.rows||rows,report),
+      markedSequences:markedSequences(reviewData(report),report,clip?.marks?.length?clip.marks:report.events||[])
+    }:null;
+    downloadItem({name:'DogSense-informe-'+Date.now()+'.json',blob:new Blob([JSON.stringify({
+      report:exported,criteria,observation:clip?.observation||null,notes:clip?.notes||'',
+      review:clip?.review||null,annotations:clip?.annotations||[],rows:clip?.rows||[]
+    },null,2)],{type:'application/json'})});
+  };
 }
 async function startLive(){
   mode='live';liveStart=Date.now();liveRows=[];marks=[];
@@ -922,5 +1023,10 @@ function showNearbyOverlay(){
 video.addEventListener('seeked',showNearbyOverlay);
 video.addEventListener('pause',showNearbyOverlay);
 avatar();
+const sourceList=$('scienceSources');
+if(sourceList)for(const source of Object.values(SOURCES)){
+  const li=addText(sourceList,'li',''),a=addText(li,'a',source.name);
+  a.href=source.url;a.target='_blank';a.rel='noopener';
+}
 void planUI.initialize();
 document.querySelector('.bottom [data-page="home"]').setAttribute('aria-current','page');
