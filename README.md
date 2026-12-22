@@ -1,16 +1,16 @@
 # DogSense AI
 
-Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.29 incorpora criterios observables con fuentes, medidas de muestras, preguntas opcionales y un perfil por dimensiones. Conserva la selección de trayectorias, los ejemplos y el seguimiento manual.
+Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.30 mejora la recuperación de detecciones débiles, la compensación de cámara y la narración con información espacial cuando faltan puntos corporales. Conserva los criterios observables y el plan de seguimiento.
 
 ## Uso
 
 1. Abre la aplicación por HTTPS y entra en **Observar**. Importa un archivo o elige uno de los vídeos de ejemplo. Los originales se guardan en el diario local si el navegador dispone de espacio.
 2. En la pantalla previa al análisis se pueden activar los modelos corporales y acústicos. Las descargas iniciales aproximadas son 36 MB para el detector visual, 51 MB para el corporal y 7,5 MB para el acústico, además de las bibliotecas de ejecución.
 3. Para estudiar una reacción rápida, elige un tramo corto. El análisis completo distribuye hasta 240 muestras por el vídeo. Los intervalos largos pueden omitir sucesos rápidos.
-4. Si el detector no encuentra un perro pequeño, pausa en un fotograma claro y usa **Marcar perro en un fotograma**. Dibuja un recuadro. Se analizarán hasta 120 segundos desde ese instante. El seguimiento manual puede perderse con cambios de perspectiva u oclusiones. Marca de nuevo para analizar otro tramo.
+4. Si el detector no encuentra un perro pequeño, pausa en un fotograma claro y usa **Marcar perro en un fotograma**. Dibuja un recuadro. Si el informe tiene huecos, **Marcar perro y repetir** permite volver al vídeo. Se analizarán hasta 120 segundos desde la marca. El seguimiento manual puede perderse con cambios de perspectiva u oclusiones. Marca de nuevo para analizar otro tramo.
 5. En el informe selecciona la trayectoria si aparecen varios perros. Abre muestras, revisa el recuadro y los puntos corporales, y guarda correcciones con su segundo. El diario conserva las correcciones y permite exportar el informe y las muestras en JSON.
 
-El informe comienza con una narración breve. **Ver los momentos de la narración** muestra las imágenes que respaldan cada frase. **Escuchar narración** utiliza una voz española local cuando el navegador la ofrece. El nombre del perro se puede personalizar por trayectoria. Los informes compatibles de la versión 0.26 se pueden abrir desde el diario y recibir la nueva narración. Para obtener las nuevas estimaciones de movimiento hay que volver a analizar el vídeo.
+El informe comienza con una narración breve y el número de muestras donde se localizó al perro. Las observaciones de una sola muestra se identifican como tales. Si hay varias trayectorias, **Comparar perros detectados** permite revisar sus lecturas y elegir una. **Ver los momentos de la narración** muestra las imágenes que respaldan cada frase. **Escuchar narración** utiliza una voz española local cuando el navegador la ofrece. El nombre del perro se puede personalizar por trayectoria. Los informes compatibles anteriores se pueden abrir desde el diario. Para obtener las nuevas detecciones y estimaciones de movimiento hay que volver a analizar el vídeo.
 
 Los archivos privados se procesan en el dispositivo. Las bibliotecas y los modelos se descargan de servicios externos. Los vídeos de ejemplo se descargan desde Wikimedia Commons al seleccionarlos. Las anotaciones se guardan localmente y no entrenan los modelos automáticamente. Conserva una copia de los originales importantes porque el navegador puede liberar espacio y borrar datos locales.
 
@@ -34,11 +34,11 @@ La bibliografía, definiciones, umbrales y validación pendiente se detallan en 
 
 ## Interpretación y límites
 
-- YOLOX-S localiza perros y personas. Si no se puede cargar, la aplicación intenta usar COCO-SSD. Los identificadores son trayectorias temporales y pueden cambiar con movimientos bruscos u oclusiones.
+- YOLOX-S localiza perros y personas. Si no se puede cargar, la aplicación intenta usar COCO-SSD. Se buscan recortes cuando faltan detecciones y se comprueba la repetición y apariencia de candidatos débiles. Los identificadores son trayectorias temporales y pueden cambiar con movimientos bruscos u oclusiones. Los recuadros discontinuos indican candidatos sin confirmar.
 - RTMPose AP-10K estima 17 puntos corporales. El modelo no incluye orejas, párpados, mirada exacta ni movimiento completo de la cola. Las reglas son heurísticas de imagen en dos dimensiones.
 - Si se selecciona un perro manualmente, un comparador de regiones de imagen intenta seguirlo. La marca es una indicación humana. Una coincidencia visual puede corresponder al fondo o a otro objeto.
 - Las sugerencias de atención requieren señales repetidas. La coincidencia con sonidos cercanos no confirma reactividad. Un ladrido puede proceder de otro animal. La perspectiva afecta a las distancias aparentes. La aplicación no confirma emociones, intención, diagnósticos clínicos ni tensión de la correa.
-- La narración se construye con reglas sobre señales observadas, sin enviar vídeos a un servicio de generación de texto. El movimiento se estima comparando regiones del fondo y se omite si no hay suficiente acuerdo. Giros de cámara, zoom, oclusiones y errores del detector pueden impedirlo o introducir errores. Las explicaciones son hipótesis para revisar.
+- La narración se construye con reglas sobre señales observadas, sin enviar vídeos a un servicio de generación de texto. Se estima el movimiento del fondo mediante correspondencias a varias escalas, incluyendo giros y cambios moderados de tamaño. Cuando falta postura, se pueden describir cambios repetidos en la separación aparente con personas u otros perros. La perspectiva afecta a esas distancias y no permite identificar quién se movió. Si falta evidencia, se comunica la limitación.
 - YAMNet clasifica fragmentos de audio alrededor de cada muestra. La decodificación local se limita a archivos de 80 MB y 10 minutos. Si falla, la parte visual sigue disponible y el informe indica la limitación.
 - Las puntuaciones y umbrales no son probabilidades clínicas. Se necesitan más vídeos autorizados, anotaciones independientes y pruebas con distintos perros y condiciones para medir precisión.
 

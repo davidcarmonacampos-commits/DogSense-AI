@@ -1,6 +1,6 @@
 # Criterios de observación de DogSense
 
-La versión 0.29 organiza observaciones experimentales. Las publicaciones citadas respaldan la elección de dimensiones y métodos generales de observación. No validan el detector, sus umbrales, las interpretaciones de DogSense ni una puntuación de personalidad.
+La versión 0.30 organiza observaciones experimentales. Las publicaciones citadas respaldan la elección de dimensiones y métodos generales de observación. No validan el detector, sus umbrales, las interpretaciones de DogSense ni una puntuación de personalidad.
 
 ## Qué se observa
 

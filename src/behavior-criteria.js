@@ -1,4 +1,5 @@
-import {poseSignals,poseChange,jointAngle} from './analysis.js?v=0.29';
+import {poseSignals,poseChange,jointAngle} from './analysis.js?v=0.30';
+import {mapScenePoint} from './scene-motion.js?v=0.30';
 
 // Research informs what to observe. All computer-vision thresholds below are
 // engineering heuristics and have not been validated as temperament measures.
@@ -62,8 +63,8 @@ function motion(a,b){
     !Number.isFinite(shift.from)||Math.abs(shift.from-a.row.time)>.05||dt<=0||dt>2.5)return null;
   const p=a.dog.points,q=b.dog.points,scale=x=>Math.hypot(x[3].x-x[4].x,x[3].y-x[4].y);
   const sa=scale(p),sb=scale(q);if(sb/sa<.72||sb/sa>1.38)return null;
-  const dx=(q[3].x+q[4].x-p[3].x-p[4].x)/2-shift.dx;
-  const dy=(q[3].y+q[4].y-p[3].y-p[4].y)/2-shift.dy;
+  const mapped=mapScenePoint({x:(p[3].x+p[4].x)/2,y:(p[3].y+p[4].y)/2},shift);
+  const dx=(q[3].x+q[4].x)/2-mapped.x,dy=(q[3].y+q[4].y)/2-mapped.y;
   const speed=Math.hypot(dx,dy)/((sa+sb)/2*dt);
   return speed>.22?'moving':speed<.07?'stationary':null;
 }

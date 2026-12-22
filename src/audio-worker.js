@@ -1,4 +1,4 @@
-importScripts('./audio-features.js?v=0.29');
+importScripts('./audio-features.js?v=0.30');
 const URL_MODEL='https://huggingface.co/audiojs/yamnet/resolve/32997c946aaca3ebca95148c657838b28fe0d794/yamnet.fp16.onnx';
 const HASH='0a1f3b050ebfdfa651e78fb12714c3c1fe750ceebd58529818a1ddddec515688';
 const LABELS={0:'voz humana',40:'jadeo',69:'sonido de perro',70:'ladrido',71:'ladrido breve',72:'aullido',73:'ladrido',74:'gruñido',75:'gemido de perro',280:'tormenta',294:'vehículo',390:'sirena',426:'fuegos artificiales'};

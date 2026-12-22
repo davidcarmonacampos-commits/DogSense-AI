@@ -15,13 +15,22 @@ export function decodeYoloX(data,{size=640,threshold=.23,limit=30}={}){
       if(!Number.isFinite(objectness)||objectness<threshold)continue;
       let best=0;
       for(let k=1;k<80;k++)if(data[offset+5+k]>data[offset+5+best])best=k;
-      if(best!==0&&best!==16)continue;
-      const score=objectness*data[offset+5+best];
+      // A dog can be the second class on a small or partially visible box.
+      // Admit close alternatives for temporal confirmation, while rejecting
+      // boxes dominated by a different class.
+      let cls=best;
+      if(best!==0&&best!==16){
+        if(data[offset+5+16]*1.3<data[offset+5+best])continue;
+        cls=16;
+      }else if(best===0&&data[offset+5+16]>data[offset+5]*.85){
+        cls=16;
+      }
+      const score=objectness*data[offset+5+cls];
       if(!Number.isFinite(score)||score<threshold)continue;
       const cx=(data[offset]+x)*stride,cy=(data[offset+1]+y)*stride;
       const w=Math.exp(Math.min(12,data[offset+2]))*stride,h=Math.exp(Math.min(12,data[offset+3]))*stride;
       if(![cx,cy,w,h].every(Number.isFinite)||w<=0||h<=0)continue;
-      found.push({class:best===16?'dog':'person',score,bbox:[cx-w/2,cy-h/2,w,h]});
+      found.push({class:cls===16?'dog':'person',score,bbox:[cx-w/2,cy-h/2,w,h]});
     }
   }
   const kept=[];

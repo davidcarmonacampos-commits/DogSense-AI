@@ -62,7 +62,8 @@ test('audio is not attributed to the selected dog and missing evidence is explic
 });
 test('separated single samples do not establish repeated behavior',()=>{
   const n=narrate([row(0),{time:1,dogs:[]},row(2)],{targetId:1});
-  assert.equal(n.events.length,0);assert.match(n.overview,/no hay señales repetidas/i);
+  assert.ok(n.events.every(e=>e.single));assert.equal(n.interpretation,'');
+  assert.match(n.overview,/muestra de/);
   assert.equal(storyTime(59.97),'1:00.0');
 });
 test('a photo describes a visible posture without claiming repeated attention',()=>{

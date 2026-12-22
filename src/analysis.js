@@ -1,4 +1,4 @@
-export const VERSION = '0.29';
+export const VERSION = '0.30';
 export const JOINTS = ['ojo izquierdo','ojo derecho','nariz','cuello','base de cola','hombro izquierdo','codo izquierdo','pata delantera izquierda','hombro derecho','codo derecho','pata delantera derecha','cadera izquierda','rodilla izquierda','pata trasera izquierda','cadera derecha','rodilla derecha','pata trasera derecha'];
 export const LINKS = [[0,1],[0,2],[1,2],[2,3],[3,4],[3,5],[5,6],[6,7],[3,8],[8,9],[9,10],[4,11],[11,12],[12,13],[4,14],[14,15],[15,16]];
 const center = b => [b[0]+b[2]/2,b[1]+b[3]/2];
@@ -23,7 +23,8 @@ export class Tracker {
       const distance=Math.hypot(ca[0]-cb[0],ca[1]-cb[1])/Math.max(1,Math.hypot(a[2],a[3]));
       const overlap=iou(a,b),appearance=appearanceDistance(t.appearance,d.appearance);
       const similar=appearance!==null&&appearance<.23;
-      if((time-t.time<=3&&(overlap>=.12||distance<.38))||(similar&&distance<1.6)){
+      if((time-t.time<=3&&(overlap>=.12||distance<.38))||
+        (similar&&(distance<1.6||(appearance<.10&&time-t.time<=2&&distance<2.8)))){
         const penalty=appearance===null?0:appearance*2.5;
         pairs.push({t,i,cost:distance+(1-overlap)*.6+penalty});
       }
@@ -33,15 +34,17 @@ export class Tracker {
     for(const {t,i} of pairs){
       if(usedTracks.has(t.id)||usedDet.has(i))continue;
       usedTracks.add(t.id);usedDet.add(i);
-      const d=detections[i];t.bbox=d.bbox;t.time=time;
+      const d=detections[i],appearance=appearanceDistance(t.appearance,d.appearance);
+      t.bbox=d.bbox;t.time=time;t.hits=(t.hits||1)+1;
       if(d.appearance){
         t.appearance=t.appearance?t.appearance.map((v,k)=>.75*v+.25*d.appearance[k]):d.appearance.slice();
       }
-      result[i]={...d,trackId:t.id};
+      result[i]={...d,trackId:t.id,trackHits:t.hits,
+        appearanceMatch:appearance===null?null:1-appearance};
     }
     for(let i=0;i<detections.length;i++) if(!result[i]){
-      const d=detections[i],t={id:this.next++,bbox:d.bbox,time,appearance:d.appearance?.slice()};
-      this.tracks.push(t);result[i]={...d,trackId:t.id};
+      const d=detections[i],t={id:this.next++,bbox:d.bbox,time,hits:1,appearance:d.appearance?.slice()};
+      this.tracks.push(t);result[i]={...d,trackId:t.id,trackHits:1,appearanceMatch:null};
     }
     return result;
   }

@@ -1,7 +1,8 @@
-import {Tracker, iou, LINKS} from './analysis.js?v=0.29';
-import {detectorEngine} from './detector.js?v=0.29';
-import {ManualTracker,grayPixels} from './manual-tracker.js?v=0.29';
-import {SceneMotion} from './scene-motion.js?v=0.29';
+import {Tracker, iou, LINKS} from './analysis.js?v=0.30';
+import {detectorEngine} from './detector.js?v=0.30';
+import {ManualTracker,grayPixels} from './manual-tracker.js?v=0.30';
+import {SceneMotion} from './scene-motion.js?v=0.30';
+import {dogCandidates,isDogEvidence,needsSearch} from './dog-evidence.js?v=0.30';
 const scripts=new Map();
 function script(url){
   if(!scripts.has(url))scripts.set(url,new Promise((resolve,reject)=>{
@@ -31,7 +32,7 @@ class PoseEngine {
   constructor(){this.worker=null;this.pending=new Map();this.next=0;this.ready=null;this.progress=()=>{};}
   request(type,rgba){
     if(!this.worker){
-      this.worker=new Worker(new URL('./pose-worker.js?v=0.29',import.meta.url));
+      this.worker=new Worker(new URL('./pose-worker.js?v=0.30',import.meta.url));
       this.worker.onmessage=({data})=>{
         if(data.type==='progress'){this.progress(data.value);return;}
         const p=this.pending.get(data.id);if(!p)return;
@@ -87,13 +88,13 @@ function clampBox(b,w,h){
   const x=Math.max(0,b[0]),y=Math.max(0,b[1]),r=Math.min(w,b[0]+b[2]),d=Math.min(h,b[1]+b[3]);
   return [x,y,Math.max(0,r-x),Math.max(0,d-y)];
 }
-async function cropDogs(model,c,rect){
+async function cropDogs(model,c,rect,threshold=.13){
   const [x,y,tw,th]=rect, tile=canvas();tile.width=480;tile.height=480;
   const g=tile.getContext('2d'),scale=Math.min(480/tw,480/th),ox=(480-tw*scale)/2,oy=(480-th*scale)/2;
   g.fillStyle='#808080';g.fillRect(0,0,480,480);g.drawImage(c,x,y,tw,th,ox,oy,tw*scale,th*scale);
   const hits=[];
-  for(const p of await model.detect(tile,20,.25)){
-    if(p.class!=='dog'||p.score<(model===detectorEngine ? .24 : .4))continue;
+  for(const p of await model.detect(tile,30,threshold)){
+    if(p.class!=='dog'||p.score<(model===detectorEngine ? threshold : .4))continue;
     const [a,b,d,e]=p.bbox,raw=[x+(a-ox)/scale,y+(b-oy)/scale,d/scale,e/scale];
     const left=Math.max(x,raw[0]),top=Math.max(y,raw[1]);
     const right=Math.min(x+tw,raw[0]+raw[2]),bottom=Math.min(y+th,raw[1]+raw[3]);
@@ -102,22 +103,26 @@ async function cropDogs(model,c,rect){
   }
   return hits;
 }
-async function tileDogs(model,c){
+async function tileDogs(model,c,index){
   const w=c.width,h=c.height,tw=Math.max(1,Math.round(w*.60)),th=Math.max(1,Math.round(h*.65)),out=[];
   const rects=model===detectorEngine
     ? [[0,0,tw,th],[(w-tw)/2,0,tw,th],[w-tw,0,tw,th],[0,h-th,tw,th],[(w-tw)/2,h-th,tw,th],[w-tw,h-th,tw,th]]
     : [[0,(h-th)/2,tw,th],[(w-tw)/2,(h-th)/2,tw,th],[w-tw,(h-th)/2,tw,th]];
-  for(const rect of rects)
+  // Search all regions first, then rotate through pairs to limit mobile work.
+  const column=Math.floor(index/4-1)%3;
+  const search=index===0||model!==detectorEngine?rects:[rects[column],rects[column+3]];
+  for(const rect of search)
     out.push(...await cropDogs(model,c,rect));
   const kept=[];
   for(const p of out.sort((a,b)=>b.score-a.score))if(!kept.some(q=>iou(p.bbox,q.bbox)>.4))kept.push(p);
   return kept;
 }
 async function recoverNear(model,c,bbox){
-  const [x,y,w,h]=bbox,pad=1.65;
+  const [x,y,w,h]=bbox,pad=2.2;
   const rect=clampBox([x+w/2-w*pad/2,y+h/2-h*pad/2,w*pad,h*pad],c.width,c.height);
   if(rect[2]<16||rect[3]<16)return [];
-  return (await cropDogs(model,c,rect)).filter(p=>iou(p.bbox,bbox)>.08).sort((a,b)=>b.score-a.score).slice(0,1);
+  return (await cropDogs(model,c,rect,.13)).filter(p=>iou(p.bbox,bbox)>.05)
+    .sort((a,b)=>(b.score+iou(b.bbox,bbox)*.2)-(a.score+iou(a.bbox,bbox)*.2)).slice(0,1);
 }
 async function estimate(c,bbox){
   const [x,y,w,h]=bbox,side=Math.max(w,h)*1.25,left=x+w/2-side/2,top=y+h/2-side/2;
@@ -128,7 +133,7 @@ async function estimate(c,bbox){
   return (await poseEngine.infer(rgba.buffer)).map(p=>({...p,x:left+p.x*side/256,y:top+p.y*side/256}));
 }
 export class VisionSession{
-  constructor(){this.tracker=new Tracker();this.sceneMotion=new SceneMotion();this.index=0;this.frame=canvas();this.lastBox=null;this.manual=null;this.small=canvas();}
+  constructor(){this.tracker=new Tracker();this.peopleTracker=new Tracker();this.sceneMotion=new SceneMotion();this.index=0;this.frame=canvas();this.lastBoxes=[];this.manual=null;this.small=canvas();}
   manualImage(source){
     const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
     const c=this.small,scale=Math.min(1,200/Math.max(sw,sh));
@@ -152,15 +157,24 @@ export class VisionSession{
     const ratio=Math.min(1,960/Math.max(sw,sh)),c=this.frame;
     c.width=Math.max(1,Math.round(sw*ratio));c.height=Math.max(1,Math.round(sh*ratio));
     c.getContext('2d').drawImage(source,0,0,c.width,c.height);
-    const q=quality(c),model=await loadDetector(),pred=await model.detect(c,30,.2);
-    const threshold=model===detectorEngine ? .23 : .35;
-    let dogs=pred.filter(p=>p.class==='dog'&&p.score>=threshold).map(p=>({...p,source:'global'}));
-    if(!this.manual&&!dogs.length&&this.lastBox&&time-this.lastBox.time<=3&&time>=this.lastBox.time)
-      dogs=await recoverNear(model,c,this.lastBox.bbox);
-    if(!this.manual&&!dogs.length&&this.index%12===0)dogs=await tileDogs(model,c);
-    this.lastBox=dogs.length===1?{bbox:dogs[0].bbox,time}:null;
+    const q=quality(c),model=await loadDetector(),legacy=model!==detectorEngine;
+    const pred=await model.detect(c,50,legacy?.35:.13);
+    let candidates=dogCandidates(pred,{legacy}).map(p=>({...p,source:'global'}));
+    if(!this.manual&&!candidates.some(p=>p.score>=(legacy?.4:.23))){
+      for(const old of this.lastBoxes.slice(0,2)){
+        if(time<old.time||time-old.time>2.5)continue;
+        const found=await recoverNear(model,c,old.bbox);
+        candidates=dogCandidates([...candidates,...found],{legacy});
+      }
+    }
+    if(!this.manual&&needsSearch(candidates,this.index)){
+      const tiles=await tileDogs(model,c,this.index);
+      candidates=dogCandidates([...candidates,...tiles],{legacy});
+    }
+    const tracked=this.tracker.update(candidates.map(p=>({...p,appearance:appearance(c,p.bbox)})),time);
+    let dogs=tracked.filter(isDogEvidence);
+    this.lastBoxes=dogs.map(d=>({bbox:d.bbox,time}));
     this.index++;
-    dogs=this.tracker.update(dogs,time);
     let manualLost=false;
     if(this.manual){
       const {pixels,w,h}=this.manualImage(source),match=this.manual.update(pixels,w,h,time);
@@ -170,7 +184,8 @@ export class VisionSession{
         dogs.unshift({class:'dog',bbox:box,trackId:0,source:'selección manual',score:null,match:match.similarity});
       }else manualLost=true;
     }
-    const people=pred.filter(p=>p.class==='person'&&p.score>=.4).map(p=>({bbox:p.bbox,score:p.score}));
+    const people=this.peopleTracker.update(pred.filter(p=>p.class==='person'&&p.score>=.4)
+      .map(p=>({bbox:p.bbox,score:p.score,appearance:appearance(c,p.bbox)})),time);
     const sceneMotion=this.sceneMotion.update(c,time,[...dogs,...people].map(d=>d.bbox));
     let poseError=null;
     if(pose){
@@ -179,12 +194,19 @@ export class VisionSession{
         catch(e){poseError=e.message;break;}
       }
     }
-    return {time,dogs,people,sceneMotion,quality:q,width:c.width,height:c.height,poseError,manualLost,detector:model.name||'COCO-SSD'};
+    return {time,dogs,people,sceneMotion,quality:q,width:c.width,height:c.height,poseError,manualLost,
+      candidates:tracked.filter(d=>!isDogEvidence(d)).map(({bbox,score})=>({bbox,score})),
+      detector:model.name||'COCO-SSD'};
   }
 }
 export function drawOverlay(canvas,row){
   const g=canvas.getContext('2d');canvas.width=row.width;canvas.height=row.height;
   g.lineWidth=Math.max(2,row.width/450);g.font=Math.max(12,row.width/65)+'px system-ui';
+  for(const d of row.candidates||[]){
+    const [x,y,w,h]=d.bbox;g.strokeStyle='#ffcb74';g.fillStyle='#ffcb74';
+    g.setLineDash([6,5]);g.strokeRect(x,y,w,h);g.setLineDash([]);
+    g.fillText('Posible perro',x,Math.max(14,y-5));
+  }
   for(const d of row.dogs){
     const [x,y,w,h]=d.bbox;g.strokeStyle='#b9ef83';g.fillStyle='#b9ef83';g.strokeRect(x,y,w,h);
     g.fillText(d.trackId===0?'Selección':'Perro '+d.trackId,x,Math.max(14,y-5));

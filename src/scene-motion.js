@@ -46,6 +46,108 @@ export function estimateSceneShift(a,b,width,height,oldBoxes=[],newBoxes=[]){
     new Set(cluster.map(p=>Math.round(p.y/height*4))).size<2)return null;
   return {dx:median(cluster.map(p=>p.dx)),dy:median(cluster.map(p=>p.dy)),support:cluster.length};
 }
+
+// Map a point from the previous image into the current image. Older reports
+// contain translation only, so they remain readable.
+export function mapScenePoint(p,shift){
+  if(shift?.matrix){
+    const [a,b,c,d,tx,ty]=shift.matrix;
+    return {x:a*p.x+c*p.y+tx,y:b*p.x+d*p.y+ty};
+  }
+  return {x:p.x+(shift?.dx||0),y:p.y+(shift?.dy||0)};
+}
+function halfImage(p,w,h){
+  const width=Math.floor(w/2),height=Math.floor(h/2),pixels=new Float32Array(width*height);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const i=2*y*w+2*x;
+    pixels[y*width+x]=(p[i]+p[i+1]+p[i+w]+p[i+w+1])/4;
+  }
+  return {pixels,width,height};
+}
+function localMatch(a,b,x,y,cx,cy,radius){
+  const pad=2;
+  if(x<pad||y<pad||x>=a.width-pad||y>=a.height-pad)return null;
+  const ref=patchValues(a.pixels,a.width,x,y,pad);
+  if(ref.energy<100)return null;
+  let best=null,second=-Infinity;
+  const found=[];
+  for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
+    const xx=cx+dx,yy=cy+dy;
+    if(xx<pad||yy<pad||xx>=b.width-pad||yy>=b.height-pad)continue;
+    const v=patchValues(b.pixels,b.width,xx,yy,pad);
+    if(v.energy<100)continue;
+    let dot=0;for(let i=0;i<ref.v.length;i++)dot+=ref.v[i]*v.v[i];
+    const score=dot/Math.sqrt(ref.energy*v.energy);
+    found.push({x:xx,y:yy,score});
+    if(!best||score>best.score)best=found.at(-1);
+  }
+  if(!best)return null;
+  for(const q of found)if(Math.hypot(q.x-best.x,q.y-best.y)>2)second=Math.max(second,q.score);
+  return {...best,margin:best.score-second};
+}
+function similarityFromPair(p,q){
+  const x=q.x-p.x,y=q.y-p.y,u=q.u-p.u,v=q.v-p.v,s=x*x+y*y;
+  if(s<100)return null;
+  const a=(u*x+v*y)/s,b=(v*x-u*y)/s;
+  if(Math.hypot(a,b)<.72||Math.hypot(a,b)>1.38||Math.abs(Math.atan2(b,a))>.48)return null;
+  return {a,b,tx:p.u-a*p.x+b*p.y,ty:p.v-b*p.x-a*p.y};
+}
+function residual(p,m){return Math.hypot(m.a*p.x-m.b*p.y+m.tx-p.u,m.b*p.x+m.a*p.y+m.ty-p.v);}
+function fitSimilarity(points){
+  const n=points.length;
+  const mean=k=>points.reduce((s,p)=>s+p[k],0)/n;
+  const x=mean('x'),y=mean('y'),u=mean('u'),v=mean('v');
+  let den=0,re=0,im=0;
+  for(const p of points){
+    const dx=p.x-x,dy=p.y-y,du=p.u-u,dv=p.v-v;
+    den+=dx*dx+dy*dy;re+=dx*du+dy*dv;im+=dx*dv-dy*du;
+  }
+  if(den<100)return null;
+  const a=re/den,b=im/den;
+  return {a,b,tx:u-a*x+b*y,ty:v-b*x-a*y};
+}
+// Coarse-to-fine background matching permits moderate pan, roll and zoom.
+// The consensus is deliberately rejected on cuts and poorly spread features.
+export function estimateSceneTransform(a,b,width,height,oldBoxes=[],newBoxes=[]){
+  if(!a||!b||width<80||height<64||a.length!==width*height||b.length!==a.length)return null;
+  const first=[{pixels:a,width,height}],second=[{pixels:b,width,height}];
+  for(let i=0;i<2;i++){
+    const f=first.at(-1),s=second.at(-1);
+    first.push(halfImage(f.pixels,f.width,f.height));second.push(halfImage(s.pixels,s.width,s.height));
+  }
+  const points=[];
+  for(const fy of [.12,.27,.42,.58,.73,.88])for(const fx of [.10,.23,.36,.50,.64,.77,.90]){
+    const x=Math.round(fx*width),y=Math.round(fy*height);
+    if(oldBoxes.some(box=>inside(x,y,box,5)))continue;
+    let pos=null,match=null;
+    for(let level=2;level>=0;level--){
+      const factor=2**level,px=Math.round(x/factor),py=Math.round(y/factor);
+      const cx=pos?Math.round(pos.x*2):px,cy=pos?Math.round(pos.y*2):py;
+      match=localMatch(first[level],second[level],px,py,cx,cy,level===2?5:2);
+      if(!match)break;
+      pos=match;
+    }
+    if(!match||match.score<.80||match.margin<.025||newBoxes.some(box=>inside(match.x,match.y,box,5)))continue;
+    points.push({x,y,u:match.x,v:match.y});
+  }
+  if(points.length<7)return null;
+  let best=[];
+  for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){
+    const m=similarityFromPair(points[i],points[j]);if(!m)continue;
+    const inliers=points.filter(p=>residual(p,m)<=2);
+    if(inliers.length>best.length)best=inliers;
+  }
+  if(best.length<7||best.length<points.length*.55)return null;
+  const model=fitSimilarity(best);
+  if(!model||Math.hypot(model.a,model.b)<.72||Math.hypot(model.a,model.b)>1.38||
+    Math.abs(Math.atan2(model.b,model.a))>.48)return null;
+  best=points.filter(p=>residual(p,model)<=2);
+  if(best.length<7||Math.max(...best.map(p=>p.x))-Math.min(...best.map(p=>p.x))<width*.35||
+    Math.max(...best.map(p=>p.y))-Math.min(...best.map(p=>p.y))<height*.35)return null;
+  const {a:aa,b:bb,tx,ty}=model,cx=width/2,cy=height/2;
+  return {matrix:[aa,bb,-bb,aa,tx,ty],dx:aa*cx-bb*cy+tx-cx,dy:bb*cx+aa*cy+ty-cy,
+    support:best.length};
+}
 export class SceneMotion{
   constructor(){this.previous=null;this.canvas=null;}
   update(source,time,boxes){
@@ -59,7 +161,14 @@ export class SceneMotion{
     const small=boxes.map(([x,y,w,h])=>[x*sx,y*sy,w*sx,h*sy]);
     const old=this.previous;this.previous={pixels,boxes:small,time,width,height};
     if(!old||old.width!==width||old.height!==height||time<=old.time||time-old.time>2.5)return null;
-    const shift=estimateSceneShift(old.pixels,pixels,width,height,old.boxes,small);
-    return shift?{dx:shift.dx/sx,dy:shift.dy/sy,support:shift.support,from:old.time}:null;
+    const shift=estimateSceneTransform(old.pixels,pixels,width,height,old.boxes,small)||
+      estimateSceneShift(old.pixels,pixels,width,height,old.boxes,small);
+    if(!shift)return null;
+    const result={dx:shift.dx/sx,dy:shift.dy/sy,support:shift.support,from:old.time};
+    if(shift.matrix){
+      const [a,b,c,d,tx,ty]=shift.matrix;
+      result.matrix=[a,b*sx/sy,c*sy/sx,d,tx/sx,ty/sy];
+    }
+    return result;
   }
 }

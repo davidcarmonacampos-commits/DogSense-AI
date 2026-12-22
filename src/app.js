@@ -1,11 +1,11 @@
-import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.29';
-import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.29';
-import * as db from './storage.js?v=0.29';
-import {audioClassifier} from './audio-classifier.js?v=0.29';
-import {narrate,storyTime} from './narrator.js?v=0.29';
-import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.29';
-import {scenarioById,fingerprintBlob,contextualReading,visualReading,ownerLabel} from './observation-plan.js?v=0.29';
-import {SOURCES,STIMULI,measureAcoustics,measureBehavior,markedSequences,interpretEvidence,reviewedRows} from './behavior-criteria.js?v=0.29';
+import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.30';
+import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.30';
+import * as db from './storage.js?v=0.30';
+import {audioClassifier} from './audio-classifier.js?v=0.30';
+import {narrate,storyTime} from './narrator.js?v=0.30';
+import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.30';
+import {scenarioById,fingerprintBlob,contextualReading,visualReading,ownerLabel} from './observation-plan.js?v=0.30';
+import {SOURCES,STIMULI,measureAcoustics,measureBehavior,markedSequences,interpretEvidence,reviewedRows} from './behavior-criteria.js?v=0.30';
 const $=id=>document.getElementById(id);
 const video=$('video'),image=$('image'),overlay=$('overlay');
 let page='home',phase='choice',mode='',epoch=0,stream=null,recording=null;
@@ -329,6 +329,12 @@ async function seek(t,signal){
   if(video.readyState<2)await waitEvent(video,'loadeddata',signal);
   if(Math.abs(video.currentTime-t)<.025)return;
   const ready=waitEvent(video,'seeked',signal);video.currentTime=t;await ready;check(signal);
+  if(Math.abs(video.currentTime-t)>.18){
+    const retry=waitEvent(video,'seeked',signal);video.currentTime=t;await retry;check(signal);
+    if(Math.abs(video.currentTime-t)>.18)throw Error('El navegador no pudo abrir el fotograma solicitado. Prueba a importar otra copia del vídeo.');
+  }
+  // Give mobile browsers a chance to present the decoded frame to canvas.
+  await new Promise(resolve=>requestAnimationFrame(resolve));check(signal);
 }
 async function scanContinuous(vision,signal,pose,consume){
   await video.play();
@@ -540,11 +546,17 @@ function reportSubject(report){
 function reviewData(report){return reviewedRows(clip?.rows||rows,clip?.annotations||[],report.targetId);}
 function renderNarrative(parent,report){
   const name=reportSubject(report);
-  const target=(report.tracks?.length||0)>1&&report.requestedTarget==null?null:report.targetId;
+  const provisional=(report.tracks?.length||0)>1&&report.requestedTarget==null&&report.targetId!=null;
+  const target=report.targetId;
   const story=narrate(reviewData(report),{targetId:target,name,kind:report.kind});
   const card=addText(parent,'section','','narration');
   addText(card,'p',report.kind==='photo'?'Lectura de la imagen':'Narración del comportamiento','eyebrow');
+  if(provisional)addText(card,'p','Lectura provisional de la trayectoria predominante. Si aparece otro perro o el seguimiento se corta, revisa la selección del informe.','muted');
   addText(card,'p',story.overview,'story-overview');
+  if(story.coverage&&story.coverage.total){
+    const {visible,total}=story.coverage;
+    addText(card,'p','Perro localizado en '+visible+' de '+total+' muestras analizadas.','muted');
+  }
   const reading=contextualReading(clip?.observation,story);
   if(reading&&report.kind==='video'){
     const context=addText(card,'section','','context-reading');
@@ -671,6 +683,20 @@ function renderCriteria(parent,report){
   }
   addText(card,'p','Estas medidas son experimentales. La orientación no confirma emoción o intención.','muted');
 }
+async function recoverDogSelection(report){
+  if(!clip?.blob||mode!=='video')return;
+  const item=clip,prior=item.rows||rows;
+  const candidate=prior.find(r=>r.candidates?.length);
+  const t=candidate?.time??report.range?.start??0;
+  showClip(item,'Pausa en un fotograma claro y marca al perro para repetir el análisis.');
+  try{
+    const signal=new AbortController().signal;
+    if(video.readyState<2)await waitEvent(video,'loadeddata',signal);
+    if(clip!==item||phase!=='review')return;
+    await seek(Math.min(t,Math.max(0,video.duration-.01)),signal);
+  }catch{status('No se pudo abrir ese fotograma. Reproduce el vídeo y elige otro.');}
+  if(clip===item&&phase==='review')$('selectDog').scrollIntoView({block:'center'});
+}
 function renderReport(report){
   stopSpeech();
   const cleaned=reviewData(report);
@@ -680,7 +706,14 @@ function renderReport(report){
   }
   const reportRoot=$('report');let root=reportRoot;root.replaceChildren();root.hidden=false;
   addText(root,'h2',report.kind==='photo'?'Lo que se observa en la foto':
-    'Así se ha comportado '+(reportSubject(report)||'el perro'));
+    report.targetId==null?'Lectura del vídeo':'Así se ha comportado '+(reportSubject(report)||'el perro'));
+  if(report.kind==='video'&&clip?.blob&&(report.targetId==null||report.targetCount<report.frames*.6)){
+    const help=addText(root,'section','','plan-callout');
+    addText(help,'strong','El seguimiento tiene huecos');
+    addText(help,'p','Puedes señalar al perro en un fotograma claro y repetir el análisis desde ese momento.');
+    const button=addText(help,'button','Marcar perro y repetir');
+    button.onclick=()=>void recoverDogSelection(report);
+  }
   if(report.source){
     const credit=addText(root,'p','Vídeo de '+report.source.author+' · ','muted');
     const origin=addText(credit,'a','Fuente');origin.href=report.source.page;origin.target='_blank';origin.rel='noopener';
@@ -703,6 +736,22 @@ function renderReport(report){
         const t=report.tracks.find(x=>x.id===id);
         if(t)jumpTo(t.first);else status('Elige primero una trayectoria.');
       };
+      if(report.tracks.length>1){
+        const options=addText(root,'details','','story-moments');
+        options.open=report.targetId==null;
+        addText(options,'summary','Comparar perros detectados');
+        addText(options,'p','Abre una muestra para localizar cada recuadro y elige cuál quieres seguir.','muted');
+        for(const t of report.tracks.slice(0,6)){
+          const item=addText(options,'div','','story-moment');
+          addText(item,'strong',trackLabel(t.id)+' · '+t.count+' muestras');
+          const previewStory=narrate(clip?.rows||rows,{targetId:t.id,name:trackLabel(t.id),kind:report.kind});
+          addText(item,'p',previewStory.overview);
+          const tools=addText(item,'div','','tools');
+          const view=addText(tools,'button','Ver · '+timeLabel(t.first));view.onclick=()=>jumpTo(t.first);
+          const pick=addText(tools,'button','Seguir '+trackLabel(t.id));
+          pick.onclick=()=>updateReportTarget(report,t.id);
+        }
+      }
     }
   }
   renderNarrative(reportRoot,report);
@@ -846,7 +895,7 @@ function renderReport(report){
     // Legacy response estimates are replaced by the stricter marked sequences.
     const {responses,...exported}=report;
     const criteria=report.kind==='video'?{
-      version:'0.29',status:'experimental',measures:measureBehavior(reviewData(report),report),
+      version:'0.30',status:'experimental',measures:measureBehavior(reviewData(report),report),
       acoustics:measureAcoustics(clip?.rows||rows,report),
       markedSequences:markedSequences(reviewData(report),report,clip?.marks?.length?clip.marks:report.events||[])
     }:null;
