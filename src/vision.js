@@ -1,8 +1,8 @@
-import {Tracker, iou, LINKS} from './analysis.js?v=0.30';
-import {detectorEngine} from './detector.js?v=0.30';
-import {ManualTracker,grayPixels} from './manual-tracker.js?v=0.30';
-import {SceneMotion} from './scene-motion.js?v=0.30';
-import {dogCandidates,isDogEvidence,needsSearch} from './dog-evidence.js?v=0.30';
+import {Tracker, iou, LINKS} from './analysis.js?v=0.31';
+import {detectorEngine} from './detector.js?v=0.31';
+import {ManualTracker,grayPixels} from './manual-tracker.js?v=0.31';
+import {SceneMotion} from './scene-motion.js?v=0.31';
+import {dogCandidates,isDogEvidence,needsSearch} from './dog-evidence.js?v=0.31';
 const scripts=new Map();
 function script(url){
   if(!scripts.has(url))scripts.set(url,new Promise((resolve,reject)=>{
@@ -32,7 +32,7 @@ class PoseEngine {
   constructor(){this.worker=null;this.pending=new Map();this.next=0;this.ready=null;this.progress=()=>{};}
   request(type,rgba){
     if(!this.worker){
-      this.worker=new Worker(new URL('./pose-worker.js?v=0.30',import.meta.url));
+      this.worker=new Worker(new URL('./pose-worker.js?v=0.31',import.meta.url));
       this.worker.onmessage=({data})=>{
         if(data.type==='progress'){this.progress(data.value);return;}
         const p=this.pending.get(data.id);if(!p)return;
@@ -202,6 +202,11 @@ export class VisionSession{
 export function drawOverlay(canvas,row){
   const g=canvas.getContext('2d');canvas.width=row.width;canvas.height=row.height;
   g.lineWidth=Math.max(2,row.width/450);g.font=Math.max(12,row.width/65)+'px system-ui';
+  for(const o of row.sceneObjects||[]){
+    const [x,y,w,h]=o.bbox;
+    g.strokeStyle='#ffae70';g.fillStyle='#ffae70';g.setLineDash([6,4]);g.strokeRect(x,y,w,h);g.setLineDash([]);
+    g.fillText('Posible '+({scooter:'patinete',bicycle:'bicicleta',skateboard:'monopatín',motorcycle:'moto',car:'coche',ball:'pelota',wheeled:'objeto con ruedas'}[o.kind]||'estímulo'),x,Math.max(14,y-5));
+  }
   for(const d of row.candidates||[]){
     const [x,y,w,h]=d.bbox;g.strokeStyle='#ffcb74';g.fillStyle='#ffcb74';
     g.setLineDash([6,5]);g.strokeRect(x,y,w,h);g.setLineDash([]);

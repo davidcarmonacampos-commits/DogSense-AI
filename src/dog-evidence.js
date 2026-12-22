@@ -1,4 +1,4 @@
-import {iou} from './analysis.js?v=0.30';
+import {iou} from './analysis.js?v=0.31';
 
 function sameRegion(a,b){
   if(iou(a,b)>.4)return true;

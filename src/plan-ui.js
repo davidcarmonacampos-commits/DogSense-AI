@@ -1,7 +1,7 @@
-import * as db from './storage.js?v=0.30';
-import {SCENARIOS,scenarioById,localDay,validDay,planFor,nextStep,repeatedPatterns,fingerprintBlob,ownerOptions,ownerPatterns,contextInsight,tailoredScenario} from './observation-plan.js?v=0.30';
-import {narrate} from './narrator.js?v=0.30';
-import {CRITERIA,SOURCES,STIMULI,ownerCriterion,normalizeOwnerMeasure,profileEvidence,reviewedRows} from './behavior-criteria.js?v=0.30';
+import * as db from './storage.js?v=0.31';
+import {SCENARIOS,scenarioById,localDay,validDay,planFor,nextStep,repeatedPatterns,fingerprintBlob,ownerOptions,ownerPatterns,contextInsight,tailoredScenario} from './observation-plan.js?v=0.31';
+import {narrate} from './narrator.js?v=0.31';
+import {CRITERIA,SOURCES,STIMULI,ownerCriterion,normalizeOwnerMeasure,profileEvidence,reviewedRows} from './behavior-criteria.js?v=0.31';
 
 const el=(parent,tag,text='',cls='')=>{
   const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;

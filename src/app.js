@@ -1,11 +1,16 @@
-import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.30';
-import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.30';
-import * as db from './storage.js?v=0.30';
-import {audioClassifier} from './audio-classifier.js?v=0.30';
-import {narrate,storyTime} from './narrator.js?v=0.30';
-import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.30';
-import {scenarioById,fingerprintBlob,contextualReading,visualReading,ownerLabel} from './observation-plan.js?v=0.30';
-import {SOURCES,STIMULI,measureAcoustics,measureBehavior,markedSequences,interpretEvidence,reviewedRows} from './behavior-criteria.js?v=0.30';
+import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.31';
+import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.31';
+import * as db from './storage.js?v=0.31';
+import {audioClassifier} from './audio-classifier.js?v=0.31';
+import {narrate,storyTime} from './narrator.js?v=0.31';
+import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.31';
+import {scenarioById,fingerprintBlob,contextualReading,visualReading,ownerLabel} from './observation-plan.js?v=0.31';
+import {SOURCES,STIMULI,measureAcoustics,measureBehavior,markedSequences,interpretEvidence,reviewedRows} from './behavior-criteria.js?v=0.31';
+import {detectorEngine} from './detector.js?v=0.31';
+import {sceneDetector} from './scene-detector.js?v=0.31';
+import {SCENE_LABELS} from './scene-evidence.js?v=0.31';
+import {selectSceneRows} from './scene-sampling.js?v=0.31';
+import {mergeTracks,restoreTracks} from './track-links.js?v=0.31';
 const $=id=>document.getElementById(id);
 const video=$('video'),image=$('image'),overlay=$('overlay');
 let page='home',phase='choice',mode='',epoch=0,stream=null,recording=null;
@@ -79,7 +84,7 @@ function resetWorkspace(){
   detachMedia();clip=null;recording=null;marks=[];rows=[];lastSummary=null;liveRows=[];
   pendingObservation=null;guidedBanner(null);$('file').accept='video/*,image/*,.mov,.mp4,.webm,.m4v';
   $('report').replaceChildren();$('marksList').replaceChildren();$('progress').value=0;
-  $('file').value='';$('markLabel').value='';$('markTime').value='0';
+  $('file').value='';$('markLabel').value='';$('markTime').value='0';$('markKind').value='';
   $('download').removeAttribute('href');$('download').removeAttribute('download');
   setPhase('choice','');
 }
@@ -114,7 +119,7 @@ document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click'
   else await openCamera(b.dataset.action);
 }));
 $('cancel').onclick=async()=>{
-  if(phase==='analyzing'){controller?.abort();poseEngine.close();audioClassifier.close();return;}
+  if(phase==='analyzing'){controller?.abort();poseEngine.close();detectorEngine.close();sceneDetector.close();audioClassifier.close();return;}
   if(recording){await finishRecording();return;}
   if(phase==='live'){await finishLive();return;}
   await leave();
@@ -407,6 +412,7 @@ async function analyzeClip(){
   setPhase('analyzing','Preparando el motor de visión…');action('Analizando…',null,true);
   $('cancel').textContent='Cancelar análisis';$('progress').value=0;
   let audioPromise=null,pose=false,duration=0,range=null,sampling=null,audioStatus='Sin analizar';
+  let sceneStatus='Análisis del entorno no realizado.';
   try{
     await abortable(loadDetector(n=>status('Preparando detector visual · '+n+' %')),signal);check(signal);
     if($('pose').checked){
@@ -456,6 +462,26 @@ async function analyzeClip(){
         duration=await scanContinuous(vision,signal,pose,consume);
         range={start:0,end:duration};
       }
+      // Run the scene model after the body model to reduce peak memory use.
+      poseEngine.close();detectorEngine.close();
+      if(!$('sceneModel').checked)sceneStatus='Análisis del entorno desactivado.';
+      else if(Number.isFinite(video.duration)&&video.duration>0&&rows.length){
+        try{
+          await abortable(sceneDetector.load(n=>status('Preparando modelo del entorno · '+n+' %')),signal);
+          let done=0;
+          const selected=selectSceneRows(rows,marks);
+          $('progress').value=0;
+          for(const row of selected){
+            check(signal);await seek(row.time,signal);
+            row.sceneObjects=await abortable(sceneDetector.detect(video,row.width,row.height),signal);
+            row.sceneScan=true;
+            $('progress').value=++done/selected.length;
+            status('Relacionando estímulos y movimiento · '+Math.round(100*done/selected.length)+' %');
+          }
+          sceneStatus='Entorno revisado en '+done+' muestras. Las identificaciones son propuestas visuales.';
+        }catch(e){check(signal);sceneStatus='El modelo del entorno no estuvo disponible o se interrumpió. Puedes marcar los estímulos y reanalizar.';}
+        finally{sceneDetector.close();}
+      }else sceneStatus='El entorno requiere un vídeo con duración conocida.';
       const audio=await abortable(audioPromise,signal);check(signal);
       audioStatus=audio?'Nivel sonoro medido':'Audio no disponible, incompatible o fuera del límite de 80 MB y 10 minutos';
       for(const row of rows)row.audioDb=audioLevel(audio,row.time);
@@ -473,7 +499,7 @@ async function analyzeClip(){
     check(signal);
     if(token!==epoch)return;
     const summary=summarize(rows,{duration,marks,kind:mode,range,sampling,targetId:seed?0:null});lastSummary=summary;
-    const report={...summary,context:current.context||$('context').value,createdAt:Date.now(),poseUsed:pose,audioStatus,source:current.source||null,manualSeed:seed||null,manualLost:rows.filter(r=>r.manualLost).length};
+    const report={...summary,context:current.context||$('context').value,createdAt:Date.now(),poseUsed:pose,audioStatus,sceneStatus,source:current.source||null,manualSeed:seed||null,manualLost:rows.filter(r=>r.manualLost).length};
     current.report=report;current.rows=rows;current.marks=marks;
     try{await db.patchClip(current.id,{report,rows,marks});}
     catch{status('Informe disponible en pantalla. No se pudo actualizar el diario.');}
@@ -497,9 +523,10 @@ function renderMarks(){
   const list=$('marksList');list.replaceChildren();
   for(const m of marks)addText(list,'li',timeLabel(m.time)+' · '+m.label);
 }
-function addMark(time,label){
+function addMark(time,label,kind=''){
   if(!Number.isFinite(time)||time<0)return;
-  marks.push({time,label:label||'Estímulo marcado por el usuario'});marks.sort((a,b)=>a.time-b.time);renderMarks();
+  marks.push({time,label:label||SCENE_LABELS[kind]||'Estímulo marcado por el usuario',...(SCENE_LABELS[kind]?{kind}:{})});
+  marks.sort((a,b)=>a.time-b.time);renderMarks();
   if(recording&&recording.durable){recording.draft.marks=marks;void db.putDraft(recording.draft).catch(()=>{});}
   if(clip){
     clip.marks=marks;void db.patchClip(clip.id,{marks}).catch(()=>{});
@@ -515,12 +542,13 @@ $('mark').onclick=()=>{
   addMark(t,'Estímulo marcado por el usuario');status('Estímulo marcado en '+timeLabel(t)+'.');
 };
 $('addMark').onclick=()=>{
-  const t=Number($('markTime').value),label=$('markLabel').value.trim();
-  if(!label||!Number.isFinite(t)||t<0)return;
+  const t=Number($('markTime').value),label=$('markLabel').value.trim(),kind=$('markKind').value;
+  if((!label&&!kind)||!Number.isFinite(t)||t<0)return;
   const duration=lastSummary?.duration;
   if(duration&&t>duration){status('El momento supera la duración del vídeo.');return;}
-  addMark(t,label);$('markLabel').value='';
+  addMark(t,label||SCENE_LABELS[kind],kind);$('markLabel').value='';$('markKind').value='';
 };
+$('useMarkTime').onclick=()=>{$('markTime').value=(mode==='video'?video.currentTime:0).toFixed(1);};
 function jumpTo(time){
   if(mode!=='video'||!video.src)return;
   video.pause();
@@ -548,11 +576,24 @@ function renderNarrative(parent,report){
   const name=reportSubject(report);
   const provisional=(report.tracks?.length||0)>1&&report.requestedTarget==null&&report.targetId!=null;
   const target=report.targetId;
-  const story=narrate(reviewData(report),{targetId:target,name,kind:report.kind});
+  const story=narrate(reviewData(report),{targetId:target,name,kind:report.kind,marks:clip?.marks||marks});
   const card=addText(parent,'section','','narration');
   addText(card,'p',report.kind==='photo'?'Lectura de la imagen':'Narración del comportamiento','eyebrow');
   if(provisional)addText(card,'p','Lectura provisional de la trayectoria predominante. Si aparece otro perro o el seguimiento se corta, revisa la selección del informe.','muted');
-  addText(card,'p',story.overview,'story-overview');
+  if(story.episodes?.length){
+    addText(card,'h3','Lectura de la situación');
+    for(const episode of story.episodes){
+      const item=addText(card,'div','','story-moment');
+      addText(item,'p',episode.text,'story-overview');
+      addText(item,'p',episode.interpretation);
+      if(mode==='video'&&video.src){
+        const view=addText(item,'button','Ver momento · '+storyTime(episode.start));
+        view.onclick=()=>jumpTo(episode.start);
+      }
+    }
+    const body=addText(card,'details','','story-moments');
+    addText(body,'summary','Otras señales corporales');addText(body,'p',story.overview,'story-overview');
+  }else addText(card,'p',story.overview,'story-overview');
   if(story.coverage&&story.coverage.total){
     const {visible,total}=story.coverage;
     addText(card,'p','Perro localizado en '+visible+' de '+total+' muestras analizadas.','muted');
@@ -588,7 +629,7 @@ function renderNarrative(parent,report){
     }
   }
   if(story.advice){addText(card,'h3','Qué observar después');addText(card,'p',story.advice);}
-  if(report.kind!=='photo'&&story.scenes?.length){
+  if(report.kind!=='photo'&&(story.scenes?.length||story.episodes?.length)){
     const tools=addText(card,'div','','tools'),listen=addText(tools,'button','Escuchar narración');
     const message=addText(card,'p','','muted');message.setAttribute('role','status');
     if(!('speechSynthesis' in window)||!('SpeechSynthesisUtterance' in window)){
@@ -603,7 +644,7 @@ function renderNarrative(parent,report){
           .sort((a,b)=>(/^es-ES$/i.test(b.lang)?1:0)-(/^es-ES$/i.test(a.lang)?1:0))[0];
         if(!voice){message.textContent='No hay una voz española local disponible en este dispositivo.';return;}
         stopSpeech();const run=speechRun;
-        const parts=[...story.scenes.map(s=>s.text),reading?.notes,reading?.possibility,story.interpretation,visual?.text,story.advice].filter(Boolean);
+        const parts=[...(story.episodes?.length?story.episodes.flatMap(s=>[s.text,s.interpretation]):story.scenes.map(s=>s.text)),reading?.notes,reading?.possibility,story.interpretation,visual?.text,story.advice].filter(Boolean);
         listen.dataset.playing='true';listen.textContent='Detener narración';message.textContent='';
         const finish=()=>{if(run===speechRun){listen.dataset.playing='false';listen.textContent='Escuchar narración';}};
         const speakNext=i=>{
@@ -751,8 +792,53 @@ function renderReport(report){
           const pick=addText(tools,'button','Seguir '+trackLabel(t.id));
           pick.onclick=()=>updateReportTarget(report,t.id);
         }
+        if(clip){
+          const link=addText(root,'details','','story-moments');
+          addText(link,'summary','Unir fragmentos del mismo perro');
+          addText(link,'p','Si el seguimiento se cortó, selecciona solo las trayectorias que correspondan al mismo animal. No se pueden unir si aparecen a la vez.','muted');
+          const inputs=[];
+          for(const t of report.tracks){
+            const label=addText(link,'label',trackLabel(t.id)+' · desde '+timeLabel(t.first));
+            const input=document.createElement('input');input.type='checkbox';label.prepend(input);inputs.push({id:t.id,input});
+          }
+          const join=addText(link,'button','Unir seleccionados');
+          join.onclick=async()=>{
+            try{
+              const ids=inputs.filter(x=>x.input.checked).map(x=>x.id);
+              const result=mergeTracks(clip.rows||rows,ids);
+              const annotations=(clip.annotations||[]).map(a=>ids.includes(a.targetId)
+                ?{...a,targetId:result.target,originalTargetId:a.originalTargetId??a.targetId}:a);
+              let subject=clip.subject;
+              if(subject&&ids.includes(subject.trackId))subject={...subject,trackId:result.target,originalTrackId:subject.originalTrackId??subject.trackId};
+              const next={...report,...summarize(result.rows,{duration:report.duration,marks:clip.marks||marks,kind:report.kind,
+                range:report.range,sampling:report.sampling,targetId:result.target})};
+              await db.patchClip(clip.id,{rows:result.rows,report:next,annotations,subject});
+              Object.assign(clip,{rows:result.rows,report:next,annotations,subject});rows=result.rows;lastSummary=next;
+              renderReport(next);status('Fragmentos unidos.');
+            }catch(e){status(e.message);}
+          };
+        }
       }
     }
+  }
+  if(clip&&(clip.rows||rows).some(r=>(r.dogs||[]).some(d=>d.originalTrackId!=null))){
+    const undo=addText(root,'button','Deshacer unión de trayectorias');
+    undo.onclick=async()=>{
+      try{
+        const restored=restoreTracks(clip.rows||rows);
+        const annotations=(clip.annotations||[]).map(a=>{
+          if(a.originalTargetId==null)return a;
+          const {originalTargetId,...rest}=a;return {...rest,targetId:originalTargetId};
+        });
+        let subject=clip.subject;
+        if(subject?.originalTrackId!=null){const {originalTrackId,...rest}=subject;subject={...rest,trackId:originalTrackId};}
+        const next={...report,...summarize(restored,{duration:report.duration,marks:clip.marks||marks,kind:report.kind,
+          range:report.range,sampling:report.sampling,targetId:null})};
+        await db.patchClip(clip.id,{rows:restored,report:next,annotations,subject});
+        Object.assign(clip,{rows:restored,report:next,annotations,subject});rows=restored;lastSummary=next;renderReport(next);
+        status('Unión deshecha.');
+      }catch(e){status('No se pudo deshacer la unión. '+e.message);}
+    };
   }
   renderNarrative(reportRoot,report);
   renderCriteria(reportRoot,report);
@@ -773,6 +859,7 @@ function renderReport(report){
   if(report.range&&report.kind==='video')addText(root,'p','Tramo '+timeLabel(report.range.start)+'–'+timeLabel(report.range.end)+' · paso aproximado '+(report.sampling?.step||0).toFixed(1)+' s.','muted');
   if(report.manualLost)addText(root,'p','La selección manual se perdió en '+report.manualLost+' muestras. Revisa los fotogramas o marca de nuevo al inicio de otro tramo.','muted');
   if(report.audioStatus)addText(root,'p',report.audioStatus+'.','muted');
+  if(report.sceneStatus)addText(root,'p',report.sceneStatus,'muted');
   if(report.poseUsed===false)addText(root,'p','El análisis corporal no estaba disponible o se desactivó.','muted');
   const detectors=[...new Set((clip?.rows||rows).map(r=>r.detector).filter(Boolean))];
   if(detectors.length)addText(root,'p','Detector visual · '+detectors.join(', ')+'.','muted');
@@ -895,7 +982,7 @@ function renderReport(report){
     // Legacy response estimates are replaced by the stricter marked sequences.
     const {responses,...exported}=report;
     const criteria=report.kind==='video'?{
-      version:'0.30',status:'experimental',measures:measureBehavior(reviewData(report),report),
+      version:'0.31',status:'experimental',measures:measureBehavior(reviewData(report),report),
       acoustics:measureAcoustics(clip?.rows||rows,report),
       markedSequences:markedSequences(reviewData(report),report,clip?.marks?.length?clip.marks:report.events||[])
     }:null;

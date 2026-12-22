@@ -8,7 +8,7 @@ async function init(){
     importScripts('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js');
     ort.env.wasm.numThreads=1;
     ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-    decode=(await import('./yolox.js?v=0.30')).decodeYoloX;
+    decode=(await import('./yolox.js?v=0.31')).decodeYoloX;
     const r=await fetch(URL_MODEL);if(!r.ok)throw Error('No se pudo descargar el detector.');
     const total=Number(r.headers.get('content-length'))||35858002;
     let bytes;

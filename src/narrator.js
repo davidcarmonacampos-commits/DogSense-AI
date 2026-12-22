@@ -1,6 +1,7 @@
-import {jointAngle,poseSignals} from './analysis.js?v=0.30';
-import {mapScenePoint} from './scene-motion.js?v=0.30';
-import {isDogEvidence} from './dog-evidence.js?v=0.30';
+import {jointAngle,poseSignals} from './analysis.js?v=0.31';
+import {mapScenePoint} from './scene-motion.js?v=0.31';
+import {isDogEvidence} from './dog-evidence.js?v=0.31';
+import {sequenceReading} from './behavior-sequences.js?v=0.31';
 
 const visible=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.score>=.4;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -204,7 +205,7 @@ function bodyTurns(rows,id){
 }
 // Each event keeps the sampled times which support the wording. Identity and
 // emotion are never inferred from an isolated image.
-export function narrate(rows,{targetId=null,name='',kind='video'}={}){
+export function narrate(rows,{targetId=null,name='',kind='video',marks=[]}={}){
   const subject=String(name||'').trim().slice(0,32)||'el perro';
   const subjectStart=capitalize(subject),isNamed=subject!=='el perro';
   const sorted=(rows||[]).filter(r=>Number.isFinite(r.time)).slice().sort((a,b)=>a.time-b.time);
@@ -410,6 +411,7 @@ export function narrate(rows,{targetId=null,name='',kind='video'}={}){
     overview='No se ha podido seguir al perro con suficiente claridad. Prueba un tramo donde se vea su cuerpo o márcalo en un fotograma para volver a analizar.';
   }
   if(kind==='photo'){interpretation='';advice='';}
-  return {overview,events:phrases,scenes,interpretation,advice,subject,
+  const episodes=kind==='video'?sequenceReading(sorted,targetId,marks).episodes:[];
+  return {overview,events:phrases,scenes,episodes,interpretation,advice,subject,
     coverage:{visible:visibleCount,total:sorted.length}};
 }

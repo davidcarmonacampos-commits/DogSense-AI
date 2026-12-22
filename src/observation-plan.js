@@ -1,4 +1,4 @@
-import {reviewedRows} from './behavior-criteria.js?v=0.30';
+import {reviewedRows} from './behavior-criteria.js?v=0.31';
 // Suggested collection targets are practical prompts, never diagnostic thresholds.
 export const SCENARIOS=[
   {id:'rest',title:'Descanso en casa',context:'Descanso',priority:1,days:2,duration:'30–60 segundos',

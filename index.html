@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f3ea">
   <title>DogSense AI</title>
-  <link rel="stylesheet" href="./style.css?v=0.30">
+  <link rel="stylesheet" href="./style.css?v=0.31">
 </head>
 <body>
 <header class="brand">
@@ -65,6 +65,8 @@
         <div id="analysisOptions" class="stack">
           <label class="check"><input id="pose" type="checkbox" checked> Analizar postura corporal</label>
           <p class="muted">Descarga inicial del modelo corporal de unos 51 MB al analizar.</p>
+          <label class="check"><input id="sceneModel" type="checkbox" checked> Analizar estímulos del entorno en vídeos</label>
+          <p class="muted">Busca posibles patinetes, bicicletas, coches y otros objetos. Descarga inicial de unos 155 MB. Puede tardar más y confundir objetos similares.</p>
           <label class="check"><input id="soundModel" type="checkbox" checked> Clasificar sonidos de vídeos</label>
           <p class="muted">Descarga inicial de unos 7,5 MB. Detecta sonidos compatibles con ladridos y otros ruidos, sin identificar su fuente.</p>
           <p id="modelStatus" class="muted" role="status"></p>
@@ -105,7 +107,14 @@
       </div>
       <details id="markDetails" hidden><summary>Anotar un estímulo</summary>
         <label>Momento en segundos <input id="markTime" type="number" min="0" step="0.1" value="0"></label>
-        <label>Estímulo <input id="markLabel" maxlength="100" placeholder="Por ejemplo, aparece una persona"></label>
+        <button id="useMarkTime" type="button">Usar el instante del vídeo</button>
+        <label>Qué apareció <select id="markKind">
+          <option value="">Elegir tipo opcional</option><option value="scooter">Patinete</option>
+          <option value="bicycle">Bicicleta</option><option value="skateboard">Monopatín</option>
+          <option value="motorcycle">Moto</option><option value="car">Coche</option><option value="ball">Pelota</option>
+        </select></label>
+        <label>Nota opcional <input id="markLabel" maxlength="100" placeholder="Por ejemplo, pasa por su derecha"></label>
+        <p class="muted">Si conoces el estímulo, puedes marcarlo y reanalizar el vídeo para estudiar la secuencia cercana.</p>
         <button id="addMark">Añadir marca</button><ul id="marksList"></ul>
       </details>
       <div id="report" hidden></div>
@@ -165,7 +174,7 @@
     <img id="avatarPreview" alt="Foto de perfil" hidden>
     <button id="removeAvatar" class="subtle">Quitar foto</button>
     <p class="muted">La foto permanece en este navegador.</p>
-    <p>DogSense AI · versión 0.30</p>
+    <p>DogSense AI · versión 0.31</p>
   </section>
 </main>
 <nav class="bottom" aria-label="Navegación principal">
@@ -175,6 +184,6 @@
   <button data-page="diary"><b aria-hidden="true">▤</b>Diario</button>
   <button data-page="guide"><b aria-hidden="true">◇</b>Guía</button>
 </nav>
-<script type="module" src="./src/app.js?v=0.30"></script>
+<script type="module" src="./src/app.js?v=0.31"></script>
 </body>
 </html>

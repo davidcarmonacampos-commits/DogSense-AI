@@ -8,7 +8,7 @@ const dog=(id,x=10)=>({trackId:id,bbox:[x,10,90,60],points:pts()});
 const row=(time,dogs)=>({time,dogs,people:[],quality:{lowLight:false,lowDetail:false}});
 test('short intervals retain dense samples and long intervals show their cadence',()=>{
   const p=samplePlan(600,120,140);
-  assert.equal(p.count,25);assert.equal(p.start,120);assert.ok(p.times[0]>120);assert.ok(p.times.at(-1)<140);
+  assert.equal(p.count,40);assert.equal(p.start,120);assert.ok(p.times[0]>120);assert.ok(p.times.at(-1)<140);
   const long=samplePlan(3600);assert.equal(long.count,240);assert.equal(long.step,15);
   assert.equal(samplePlan(10,5,4),null);assert.equal(samplePlan(Infinity),null);
 });

@@ -1,5 +1,5 @@
-import {poseSignals,poseChange,jointAngle} from './analysis.js?v=0.30';
-import {mapScenePoint} from './scene-motion.js?v=0.30';
+import {poseSignals,poseChange,jointAngle} from './analysis.js?v=0.31';
+import {mapScenePoint} from './scene-motion.js?v=0.31';
 
 // Research informs what to observe. All computer-vision thresholds below are
 // engineering heuristics and have not been validated as temperament measures.

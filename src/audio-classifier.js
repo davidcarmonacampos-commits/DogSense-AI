@@ -2,7 +2,7 @@ export class AudioClassifier{
   constructor(){this.worker=null;this.pending=new Map();this.next=0;this.ready=null;}
   request(type,pcm){
     if(!this.worker){
-      this.worker=new Worker(new URL('./audio-worker.js?v=0.30',import.meta.url));
+      this.worker=new Worker(new URL('./audio-worker.js?v=0.31',import.meta.url));
       this.worker.onmessage=({data})=>{
         const p=this.pending.get(data.id);if(!p)return;
         clearTimeout(p.timer);this.pending.delete(data.id);

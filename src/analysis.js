@@ -1,4 +1,4 @@
-export const VERSION = '0.30';
+export const VERSION = '0.31';
 export const JOINTS = ['ojo izquierdo','ojo derecho','nariz','cuello','base de cola','hombro izquierdo','codo izquierdo','pata delantera izquierda','hombro derecho','codo derecho','pata delantera derecha','cadera izquierda','rodilla izquierda','pata trasera izquierda','cadera derecha','rodilla derecha','pata trasera derecha'];
 export const LINKS = [[0,1],[0,2],[1,2],[2,3],[3,4],[3,5],[5,6],[6,7],[3,8],[8,9],[9,10],[4,11],[11,12],[12,13],[4,14],[14,15],[15,16]];
 const center = b => [b[0]+b[2]/2,b[1]+b[3]/2];
@@ -150,7 +150,7 @@ export function samplePlan(duration,start=0,end=duration,maxSamples=240){
   start=Math.max(0,Math.min(duration,Number.isFinite(start)?start:0));
   end=Math.max(start,Math.min(duration,Number.isFinite(end)?end:duration));
   const span=end-start;if(span<=0)return null;
-  const count=Math.max(1,Math.min(maxSamples,Math.ceil(span/.8)));
+  const count=Math.max(1,Math.min(maxSamples,Math.ceil(span/(span<=60 ? .5 : .8))));
   const step=span/count;
   return {start,end,count,step,times:Array.from({length:count},(_,i)=>Math.min(duration-.001,start+(i+.5)*step))};
 }
