@@ -114,4 +114,11 @@ const dl17=dl;dl=function(blob,name){dl17(blob,name);if(/\.(mp4|webm)$/i.test(na
 
 let build18=document.createElement('small');build18.textContent='DogSense · versión 0.18';$('capture').prepend(build18);
 const scan18=scan17;scan17=async function(blob){v.controls=false;await scan18(blob)};
+
+let retry19=null,active19=0;
+async function scan19(blob){retry19=blob;let token=++active19;batch17++;close();reset();mode13='upload';choose13.hidden=true;work13.hidden=false;$('mode13').textContent='Analizar vídeo';phaseSet14('processing','Cargando vídeo…','Espera…');v.hidden=false;im.hidden=true;v.controls=false;v.muted=true;v.playsInline=true;v.preload='auto';url=URL.createObjectURL(blob);v.src=url;sessionFinished=true;let rows=[],lastTime=-1;try{let play=v.play();if(play)await play;v.pause();guide14.textContent='Preparando inteligencia visual…';if(!await ensureModel())throw Error('No se pudo cargar la IA');if(token!==active19)return;sessionFinished=false;phaseSet14('processing','Analizando imágenes…','Analizando…');let end=false;while(!end&&token===active19){if(v.readyState<2)await wait17(v,'loadeddata',15000);if(v.currentTime!==lastTime){lastTime=v.currentTime;await detect();guide14.textContent='Analizando · '+Math.round(v.currentTime)+' s · '+samples.length+' imágenes'}if(v.ended||Number.isFinite(v.duration)&&v.currentTime>=v.duration-.12){end=true;break}await v.play();await new Promise(resolve=>{let done=()=>{clearTimeout(timer);v.removeEventListener('ended',done);resolve()};let timer=setTimeout(done,650);v.addEventListener('ended',done,{once:true})});v.pause();if(v.currentTime===lastTime&&!v.ended)throw Error('La reproducción no avanza.')}if(token!==active19)return;phase14='ready';await finish14()}catch(e){if(token===active19){v.pause();phaseSet14('error',e.message,'Volver a intentar')}}}
+const scanOld19=scan17;scan17=scan19;
+const actionOld19=action13.onclick;action13.onclick=()=>{if(mode13==='upload'&&phase14==='error'&&retry19){scan19(retry19);return}return actionOld19()};
+const menuOld19=menu13;menu13=function(){active19++;menuOld19()};$('back13').onclick=menu13;
+build18.textContent='DogSense · versión 0.19';
 </script></html>
