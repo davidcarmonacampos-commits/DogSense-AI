@@ -1,6 +1,6 @@
 # DogSense AI
 
-Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.26 incorpora selección de trayectorias, ejemplos con licencia abierta, revisión por fotogramas y seguimiento manual opcional.
+Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.27 presenta una narración en español, momentos revisables y explicaciones provisionales. Conserva la selección de trayectorias, los ejemplos y el seguimiento manual.
 
 ## Uso
 
@@ -10,6 +10,8 @@ Aplicación web para revisar señales corporales y acústicas en vídeos, fotos 
 4. Si el detector no encuentra un perro pequeño, pausa en un fotograma claro y usa **Marcar perro en un fotograma**. Dibuja un recuadro. Se analizarán hasta 120 segundos desde ese instante. El seguimiento manual puede perderse con cambios de perspectiva u oclusiones. Marca de nuevo para analizar otro tramo.
 5. En el informe selecciona la trayectoria si aparecen varios perros. Abre muestras, revisa el recuadro y los puntos corporales, y guarda correcciones con su segundo. El diario conserva las correcciones y permite exportar el informe y las muestras en JSON.
 
+El informe comienza con una narración breve. **Ver los momentos de la narración** muestra las imágenes que respaldan cada frase. **Escuchar narración** utiliza una voz española local cuando el navegador la ofrece. El nombre del perro se puede personalizar por trayectoria. Los informes compatibles de la versión 0.26 se pueden abrir desde el diario y recibir la nueva narración. Para obtener las nuevas estimaciones de movimiento hay que volver a analizar el vídeo.
+
 Los archivos privados se procesan en el dispositivo. Las bibliotecas y los modelos se descargan de servicios externos. Los vídeos de ejemplo se descargan desde Wikimedia Commons al seleccionarlos. Las anotaciones se guardan localmente y no entrenan los modelos automáticamente. Conserva una copia de los originales importantes porque el navegador puede liberar espacio y borrar datos locales.
 
 ## Interpretación y límites
@@ -18,6 +20,7 @@ Los archivos privados se procesan en el dispositivo. Las bibliotecas y los model
 - RTMPose AP-10K estima 17 puntos corporales. El modelo no incluye orejas, párpados, mirada exacta ni movimiento completo de la cola. Las reglas son heurísticas de imagen en dos dimensiones.
 - Si se selecciona un perro manualmente, un comparador de regiones de imagen intenta seguirlo. La marca es una indicación humana. Una coincidencia visual puede corresponder al fondo o a otro objeto.
 - Las sugerencias de atención o posible reactividad requieren evidencia temporal cercana. Un ladrido puede proceder de otro animal. La perspectiva afecta a las distancias aparentes. La aplicación no confirma emociones, intención, diagnósticos clínicos ni tensión de la correa.
+- La narración se construye con reglas sobre señales observadas, sin enviar vídeos a un servicio de generación de texto. El movimiento se estima comparando regiones del fondo y se omite si no hay suficiente acuerdo. Giros de cámara, zoom, oclusiones y errores del detector pueden impedirlo o introducir errores. Las explicaciones son hipótesis para revisar.
 - YAMNet clasifica fragmentos de audio alrededor de cada muestra. La decodificación local se limita a archivos de 80 MB y 10 minutos. Si falla, la parte visual sigue disponible y el informe indica la limitación.
 - Las puntuaciones y umbrales no son probabilidades clínicas. Se necesitan más vídeos autorizados, anotaciones independientes y pruebas con distintos perros y condiciones para medir precisión.
 

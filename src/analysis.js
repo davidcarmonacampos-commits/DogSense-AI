@@ -1,4 +1,4 @@
-export const VERSION = '0.26';
+export const VERSION = '0.27';
 export const JOINTS = ['ojo izquierdo','ojo derecho','nariz','cuello','base de cola','hombro izquierdo','codo izquierdo','pata delantera izquierda','hombro derecho','codo derecho','pata delantera derecha','cadera izquierda','rodilla izquierda','pata trasera izquierda','cadera derecha','rodilla derecha','pata trasera derecha'];
 export const LINKS = [[0,1],[0,2],[1,2],[2,3],[3,4],[3,5],[5,6],[6,7],[3,8],[8,9],[9,10],[4,11],[11,12],[12,13],[4,14],[14,15],[15,16]];
 const center = b => [b[0]+b[2]/2,b[1]+b[3]/2];
@@ -48,6 +48,21 @@ export class Tracker {
 }
 const visible = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.score>=0.35;
 const dist = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+function pointsToward(nose,headX,headY,box,torso,maxDistance,alignment){
+  if(!Array.isArray(box)||box.length!==4)return false;
+  const [x,y,w,h]=box,hn=Math.hypot(headX,headY);
+  if(hn<torso*.12||w<=0||h<=0)return false;
+  // A person's center is often below a dog's head. Test several visible
+  // regions of the projected box, keeping the distance and direction gates.
+  for(const fy of [.25,.5,.75]){
+    const tx=Math.max(x,Math.min(x+w,nose.x)),ty=y+h*fy;
+    for(const px of [tx,x+w/2]){
+      const dx=px-nose.x,dy=ty-nose.y,d=Math.hypot(dx,dy);
+      if(d>torso*.25&&d<torso*maxDistance&&(headX*dx+headY*dy)/(hn*d)>alignment)return true;
+    }
+  }
+  return false;
+}
 export function jointAngle(a,b,c){
   if(![a,b,c].every(visible))return null;
   const x=a.x-b.x,y=a.y-b.y,u=c.x-b.x,v=c.y-b.y,den=Math.hypot(x,y)*Math.hypot(u,v);
@@ -80,17 +95,14 @@ export function poseSignals(points,people=[],otherDogs=[]) {
   const hx=nose.x-neck.x,hy=nose.y-neck.y,hn=Math.hypot(hx,hy);
   if(hn>torso*0.12){
     for(const p of people){
-      const [x,y,w,h]=p.bbox,dx=x+w/2-nose.x,dy=y+h/2-nose.y,d=Math.hypot(dx,dy);
-      if(d>0&&d<torso*2&&(hx*dx+hy*dy)/(hn*d)>0.78){
+      if(pointsToward(nose,hx,hy,p.bbox,torso,2,.78)){
         signals.push('cabeza orientada aproximadamente hacia una persona en la imagen');break;
       }
     }
   }
   if(hn>torso*0.12){
     for(const d of otherDogs){
-      if(!Array.isArray(d.bbox))continue;
-      const [x,y,w,h]=d.bbox,dx=x+w/2-nose.x,dy=y+h/2-nose.y,distance=Math.hypot(dx,dy);
-      if(distance>torso*.5&&distance<torso*4&&(hx*dx+hy*dy)/(hn*distance)>.82){
+      if(pointsToward(nose,hx,hy,d.bbox,torso,4,.82)){
         signals.push('cabeza orientada aproximadamente hacia otro perro en la imagen');break;
       }
     }

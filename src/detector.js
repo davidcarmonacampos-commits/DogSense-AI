@@ -2,7 +2,7 @@ class DetectorEngine{
   constructor(){this.worker=null;this.pending=new Map();this.next=0;this.ready=null;this.name='YOLOX-S';this.progress=()=>{};this.canvas=document.createElement('canvas');}
   request(type,rgba,threshold=.23,limit=30){
     if(!this.worker){
-      this.worker=new Worker(new URL('./detector-worker.js?v=0.26',import.meta.url));
+      this.worker=new Worker(new URL('./detector-worker.js?v=0.27',import.meta.url));
       this.worker.onmessage=({data})=>{
         if(data.type==='progress'){this.progress(data.value);return;}
         const p=this.pending.get(data.id);if(!p)return;

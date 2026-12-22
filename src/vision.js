@@ -1,6 +1,7 @@
-import {Tracker, iou, LINKS} from './analysis.js?v=0.26';
-import {detectorEngine} from './detector.js?v=0.26';
-import {ManualTracker,grayPixels} from './manual-tracker.js?v=0.26';
+import {Tracker, iou, LINKS} from './analysis.js?v=0.27';
+import {detectorEngine} from './detector.js?v=0.27';
+import {ManualTracker,grayPixels} from './manual-tracker.js?v=0.27';
+import {SceneMotion} from './scene-motion.js?v=0.27';
 const scripts=new Map();
 function script(url){
   if(!scripts.has(url))scripts.set(url,new Promise((resolve,reject)=>{
@@ -30,7 +31,7 @@ class PoseEngine {
   constructor(){this.worker=null;this.pending=new Map();this.next=0;this.ready=null;this.progress=()=>{};}
   request(type,rgba){
     if(!this.worker){
-      this.worker=new Worker(new URL('./pose-worker.js?v=0.26',import.meta.url));
+      this.worker=new Worker(new URL('./pose-worker.js?v=0.27',import.meta.url));
       this.worker.onmessage=({data})=>{
         if(data.type==='progress'){this.progress(data.value);return;}
         const p=this.pending.get(data.id);if(!p)return;
@@ -127,7 +128,7 @@ async function estimate(c,bbox){
   return (await poseEngine.infer(rgba.buffer)).map(p=>({...p,x:left+p.x*side/256,y:top+p.y*side/256}));
 }
 export class VisionSession{
-  constructor(){this.tracker=new Tracker();this.index=0;this.frame=canvas();this.lastBox=null;this.manual=null;this.small=canvas();}
+  constructor(){this.tracker=new Tracker();this.sceneMotion=new SceneMotion();this.index=0;this.frame=canvas();this.lastBox=null;this.manual=null;this.small=canvas();}
   manualImage(source){
     const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
     const c=this.small,scale=Math.min(1,200/Math.max(sw,sh));
@@ -170,6 +171,7 @@ export class VisionSession{
       }else manualLost=true;
     }
     const people=pred.filter(p=>p.class==='person'&&p.score>=.4).map(p=>({bbox:p.bbox,score:p.score}));
+    const sceneMotion=this.sceneMotion.update(c,time,[...dogs,...people].map(d=>d.bbox));
     let poseError=null;
     if(pose){
       for(const d of dogs.slice().sort((a,b)=>(b.trackId===0)-(a.trackId===0)||(b.score||0)-(a.score||0)).slice(0,2)){
@@ -177,7 +179,7 @@ export class VisionSession{
         catch(e){poseError=e.message;break;}
       }
     }
-    return {time,dogs,people,quality:q,width:c.width,height:c.height,poseError,manualLost,detector:model.name||'COCO-SSD'};
+    return {time,dogs,people,sceneMotion,quality:q,width:c.width,height:c.height,poseError,manualLost,detector:model.name||'COCO-SSD'};
   }
 }
 export function drawOverlay(canvas,row){

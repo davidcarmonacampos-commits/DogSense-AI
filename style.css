@@ -45,3 +45,13 @@ a{color:var(--green)}
 .stage.selecting canvas{pointer-events:auto;touch-action:none;cursor:crosshair}
 #report .tools select{width:100%;font-size:13px}
 textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px}
+
+.narration{background:linear-gradient(145deg,#f1f7e9,#fff 75%);border:1px solid #d5e4ce;border-radius:20px;padding:17px;margin:16px 0}
+.narration .eyebrow{margin:0 0 7px}
+.story-overview{font-size:clamp(18px,4.6vw,22px);line-height:1.55;font-weight:550;margin:8px 0 14px}
+.narration h3{margin:15px 0 4px}.narration h3+p{margin-top:0}
+.narration .tools button{background:var(--green);border-color:var(--green);color:white}
+.story-moments,.story-name,.report-details{background:white}
+.story-moment{border-left:3px solid #8caf77;padding:4px 0 8px 12px;margin:12px 0}
+.story-moment p{margin:4px 0 8px}
+.story-name label{margin:12px 0}.report-details{margin-top:14px}
