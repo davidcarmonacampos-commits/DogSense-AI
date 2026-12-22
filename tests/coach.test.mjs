@@ -72,3 +72,11 @@ test('remote configuration requires an access token',()=>{
   assert.throws(()=>createCoachServer({env:{DOGSENSE_PUBLIC_ORIGIN:'https://coach.example'}}));
   assert.throws(()=>createCoachServer({env:{HOST:'0.0.0.0'}}));
 });
+test('local interpretation separates owner-reported stimuli and leash from observed motion',()=>{
+  const rows=[{time:0,dogs:[]},{time:1,dogs:[]},{time:2,dogs:[]}];
+  const cards=localCoach(rows,1,[{time:1,kind:'scooter',leashState:'taut'}]);
+  assert.equal(cards.length,1);
+  assert.match(cards[0].observation,/Según tu marca, aparece «patinete»/);
+  assert.match(cards[0].observation,/Según tu anotación, la correa estaba tirante/);
+  assert.match(cards[0].interpretation,/no permiten establecer/);
+});

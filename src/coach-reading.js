@@ -1,4 +1,5 @@
 import {sequenceReading} from './behavior-sequences.js?v=0.33';
+import {SCENE_LABELS} from './scene-evidence.js?v=0.33';
 
 const timeOf=e=>Number.isFinite(e.peak)?e.peak:(e.start+e.end)/2;
 const priority={jump:5,vertical:4,orient:3,pace:3,leading:2,cameraLead:1};
@@ -70,9 +71,25 @@ export function localCoach(rows,id,marks=[]){
       observation+=' Según tu anotación, la correa estaba '+(leash.leashState==='taut'?'tirante':'floja')+'.';
       if(leash.leashState==='taut')interpretation+=' La correa tirante indica tensión en ese momento. La imagen por sí sola no indica quién la generó.';
     }
-    if(scene?.reported)observation+=' Según tu marca, había un estímulo cerca de ese momento.';
+    const stimulus=marked.find(m=>SCENE_LABELS[m.kind]);
+    if(stimulus){
+      observation+=' Según tu marca, aparece «'+SCENE_LABELS[stimulus.kind]+'» cerca de ese momento.';
+      interpretation+=' La cercanía temporal por sí sola no confirma que fuera la causa.';
+    }else if(scene?.reported)observation+=' Según tu marca, había un estímulo cerca de ese momento.';
     cards.push({start:e.start,end:e.end,observation,interpretation,advice,source:'local'});
     if(cards.length===4)break;
+  }
+  const times=rows.map(r=>r.time).filter(Number.isFinite);
+  const first=Math.min(...times),last=Math.max(...times);
+  for(const m of marks){
+    if(cards.length>=4)break;
+    if(!Number.isFinite(m.time)||m.time<first-.85||m.time>last+.85||
+      (!SCENE_LABELS[m.kind]&&!m.leashState)||cards.some(c=>m.time>=c.start-1.6&&m.time<=c.end+1.6))continue;
+    let observation=SCENE_LABELS[m.kind]?'Según tu marca, aparece «'+SCENE_LABELS[m.kind]+'».':'';
+    if(m.leashState)observation+=(observation?' ':'')+'Según tu anotación, la correa estaba '+(m.leashState==='taut'?'tirante':'floja')+'.';
+    cards.push({start:m.time,end:m.time,observation,source:'owner',
+      interpretation:'Las muestras disponibles no permiten establecer una respuesta corporal clara en ese instante.',
+      advice:'Revisa unos segundos antes y después. Fíjate en la dirección del cuerpo, la correa y la vuelta a su paso habitual.'});
   }
   return cards.sort((a,b)=>a.start-b.start);
 }
