@@ -1,16 +1,17 @@
-import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.31';
-import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.31';
-import * as db from './storage.js?v=0.31';
-import {audioClassifier} from './audio-classifier.js?v=0.31';
-import {narrate,storyTime} from './narrator.js?v=0.31';
-import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.31';
-import {scenarioById,fingerprintBlob,contextualReading,visualReading,ownerLabel} from './observation-plan.js?v=0.31';
-import {SOURCES,STIMULI,measureAcoustics,measureBehavior,markedSequences,interpretEvidence,reviewedRows} from './behavior-criteria.js?v=0.31';
-import {detectorEngine} from './detector.js?v=0.31';
-import {sceneDetector} from './scene-detector.js?v=0.31';
-import {SCENE_LABELS} from './scene-evidence.js?v=0.31';
-import {selectSceneRows} from './scene-sampling.js?v=0.31';
-import {mergeTracks,restoreTracks} from './track-links.js?v=0.31';
+import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.32';
+import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.32';
+import * as db from './storage.js?v=0.32';
+import {audioClassifier} from './audio-classifier.js?v=0.32';
+import {narrate,storyTime} from './narrator.js?v=0.32';
+import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.32';
+import {scenarioById,fingerprintBlob,contextualReading,visualReading,ownerLabel} from './observation-plan.js?v=0.32';
+import {SOURCES,STIMULI,measureAcoustics,measureBehavior,markedSequences,interpretEvidence,reviewedRows} from './behavior-criteria.js?v=0.32';
+import {detectorEngine} from './detector.js?v=0.32';
+import {sceneDetector} from './scene-detector.js?v=0.32';
+import {SCENE_LABELS} from './scene-evidence.js?v=0.32';
+import {selectSceneRows} from './scene-sampling.js?v=0.32';
+import {mergeTracks,restoreTracks} from './track-links.js?v=0.32';
+import {trackReference,confirmedReferences,suggestIdentity} from './identity-reference.js?v=0.32';
 const $=id=>document.getElementById(id);
 const video=$('video'),image=$('image'),overlay=$('overlay');
 let page='home',phase='choice',mode='',epoch=0,stream=null,recording=null;
@@ -841,6 +842,66 @@ function renderReport(report){
     };
   }
   renderNarrative(reportRoot,report);
+  if(isVideoClip(clip)&&clip.observation?.profileId){
+    const identity=addText(reportRoot,'details','','plan-panel');identity.id='identityPanel';
+    const profileId=clip.observation.profileId,name=planUI.nameFor(profileId)||clip.observation.profileName||'este perro';
+    addText(identity,'summary','Referencia visual de '+name);
+    addText(identity,'p','La comparación utiliza colores del recuadro. La luz y el fondo pueden alterar el parecido. Confirma la identidad mirando el vídeo.','muted');
+    const compare=addText(identity,'button','Comparar con referencias confirmadas'),message=addText(identity,'div','');
+    compare.onclick=async()=>{
+      compare.disabled=true;message.replaceChildren();
+      try{
+        const refs=confirmedReferences(profileId,await db.getClips(),clip.id);
+        const match=suggestIdentity(reviewData(report),refs);
+        if(match.status==='suggestion'){
+          addText(message,'p','Por color, '+trackLabel(match.suggestedId)+' se parece a las referencias de '+name+'. Revisa el vídeo antes de confirmar.');
+          const view=addText(message,'button','Revisar '+trackLabel(match.suggestedId));
+          view.onclick=()=>updateReportTarget(report,match.suggestedId);
+        }else addText(message,'p',match.status==='noReferences'?'Aún no hay referencias confirmadas de otros vídeos.':
+          'El color no permite distinguir una trayectoria con claridad. Selecciónala mirando las muestras.','muted');
+      }catch(e){addText(message,'p','No se pudo consultar la referencia. '+e.message,'muted');}
+      finally{compare.disabled=false;}
+    };
+    const confirmed=clip.identityConfirmed;
+    if(confirmed?.profileId===profileId&&confirmed.trackId===report.targetId){
+      addText(identity,'p','Referencia confirmada para '+trackLabel(confirmed.trackId)+'.');
+      const remove=addText(identity,'button','Quitar referencia');
+      remove.onclick=async()=>{
+        try{await db.patchClip(clip.id,{identityConfirmed:null});clip.identityConfirmed=null;renderReport(report);$('identityPanel').open=true;}
+        catch(e){status('No se pudo quitar la referencia. '+e.message);}
+      };
+    }else if(report.targetId!=null&&((report.tracks?.length||0)<=1||report.requestedTarget!=null)){
+      const ref=trackReference(reviewData(report),report.targetId);
+      if(ref){
+        const confirm=addText(identity,'button','Confirmar que '+trackLabel(report.targetId)+' es '+name);
+        confirm.onclick=async()=>{
+          const value={profileId,trackId:report.targetId,confirmedAt:Date.now()};
+          try{await db.patchClip(clip.id,{identityConfirmed:value});clip.identityConfirmed=value;renderReport(report);$('identityPanel').open=true;}
+          catch(e){status('No se pudo guardar la referencia. '+e.message);}
+        };
+      }else addText(identity,'p','No hay suficientes muestras de color revisables para guardar una referencia.','muted');
+    }else addText(identity,'p','Elige primero la trayectoria del perro en el informe.','muted');
+    const panel=addText(reportRoot,'details','','plan-panel');
+    addText(panel,'summary','Comparar con el historial del perro');
+    const load=addText(panel,'button','Consultar días anteriores'),output=addText(panel,'div','');
+    load.onclick=async()=>{
+      load.disabled=true;output.replaceChildren();
+      try{
+        const result=await planUI.comparisonFor(clip);
+        if(!panel.isConnected)return;
+        if(!result?.comparisons.length){
+          addText(output,'p','Faltan dos días anteriores con la misma rutina y condiciones indicadas, o muestras comparables. Puedes completar las condiciones al editar el vínculo.','muted');
+        }else{
+          addText(output,'p','Comparación de muestras de '+result.name+' en la misma rutina y condiciones.','muted');
+          for(const c of result.comparisons){
+            addText(output,'p',c.label+' · ahora '+c.count+' de '+c.eligible+' '+c.unit+
+              ' · mediana de días anteriores '+Math.round(c.median*100)+' % ('+c.days+' días).');
+          }
+          addText(output,'p','La cámara y las circunstancias pueden variar. Estas proporciones no miden personalidad ni demuestran un cambio estable.','muted');
+        }
+      }catch(e){addText(output,'p','No se pudo consultar el historial. '+e.message,'muted');load.disabled=false;}
+    };
+  }
   renderCriteria(reportRoot,report);
   if(isVideoClip(clip)){
     const link=addText(reportRoot,'button',clip.observation?'Editar situación y notas':'Vincular al plan de observación');
@@ -982,7 +1043,7 @@ function renderReport(report){
     // Legacy response estimates are replaced by the stricter marked sequences.
     const {responses,...exported}=report;
     const criteria=report.kind==='video'?{
-      version:'0.31',status:'experimental',measures:measureBehavior(reviewData(report),report),
+      version:'0.32',status:'experimental',measures:measureBehavior(reviewData(report),report),
       acoustics:measureAcoustics(clip?.rows||rows,report),
       markedSequences:markedSequences(reviewData(report),report,clip?.marks?.length?clip.marks:report.events||[])
     }:null;

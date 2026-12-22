@@ -1,7 +1,7 @@
-import {jointAngle,poseSignals} from './analysis.js?v=0.31';
-import {mapScenePoint} from './scene-motion.js?v=0.31';
-import {isDogEvidence} from './dog-evidence.js?v=0.31';
-import {sequenceReading} from './behavior-sequences.js?v=0.31';
+import {jointAngle,poseSignals} from './analysis.js?v=0.32';
+import {mapScenePoint} from './scene-motion.js?v=0.32';
+import {isDogEvidence} from './dog-evidence.js?v=0.32';
+import {sequenceReading} from './behavior-sequences.js?v=0.32';
 
 const visible=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.score>=.4;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);

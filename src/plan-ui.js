@@ -1,7 +1,9 @@
-import * as db from './storage.js?v=0.31';
-import {SCENARIOS,scenarioById,localDay,validDay,planFor,nextStep,repeatedPatterns,fingerprintBlob,ownerOptions,ownerPatterns,contextInsight,tailoredScenario} from './observation-plan.js?v=0.31';
-import {narrate} from './narrator.js?v=0.31';
-import {CRITERIA,SOURCES,STIMULI,ownerCriterion,normalizeOwnerMeasure,profileEvidence,reviewedRows} from './behavior-criteria.js?v=0.31';
+import * as db from './storage.js?v=0.32';
+import {SCENARIOS,scenarioById,localDay,validDay,planFor,nextStep,repeatedPatterns,fingerprintBlob,ownerOptions,ownerPatterns,contextInsight,tailoredScenario} from './observation-plan.js?v=0.32';
+import {narrate} from './narrator.js?v=0.32';
+import {CRITERIA,SOURCES,STIMULI,ownerCriterion,normalizeOwnerMeasure,profileEvidence,reviewedRows} from './behavior-criteria.js?v=0.32';
+import {GROUPS,routineMeta} from './routine-catalog.js?v=0.32';
+import {CONDITION_FIELDS,normalizeConditions,buildPersonalProfile,recommendations,compareToBaseline,dimensionPatterns} from './personal-profile.js?v=0.32';
 
 const el=(parent,tag,text='',cls='')=>{
   const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;
@@ -78,7 +80,10 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
   }
   function contextPicker(parent,chosen){
     const select=field(parent,'Situación','select');
-    for(const s of SCENARIOS)option(select,s.id,s.title);
+    for(const [id,title] of GROUPS){
+      const group=document.createElement('optgroup');group.label=title;select.append(group);
+      for(const s of SCENARIOS.filter(s=>routineMeta(s).group===id))option(group,s.id,s.title);
+    }
     select.value=chosen||SCENARIOS[0].id;return select;
   }
   function detail(parent,scenario,existing=null){
@@ -96,6 +101,15 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
     const question=el(f,'div','','stack');
     const note=field(question,scenario.question+' (opcional)','textarea');note.rows=3;note.maxLength=500;
     note.value=existing?.observation?.notes||'';
+    const conditions=el(f,'details','','plan-panel');
+    el(conditions,'summary','Condiciones para comparar días');
+    el(conditions,'p','Opcional. Indica lo que sabes del contexto para comparar escenas parecidas.','muted');
+    const conditionInputs={};
+    for(const [key,label,options] of CONDITION_FIELDS){
+      const input=field(conditions,label,'select');
+      for(const [v,t] of options)option(input,v,t);
+      input.value=existing?.observation?.conditions?.[key]||'';conditionInputs[key]=input;
+    }
     const signBox=el(f,'fieldset','','sign-options');
     el(signBox,'legend','¿Qué viste tú? (opcional)');
     el(signBox,'p','Marca solo lo que observaste. Estas notas se guardan separadas de las estimaciones del vídeo.','muted');
@@ -154,6 +168,7 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
         occurrences:occurrences.value,stimulus:stimulus.value,stimulusDetail:stimulusDetail.value,distance:distance.value,resumed:resumed.value,seconds:seconds.value});
       if(measured.error){extra.open=true;msg.textContent=measured.error;return null;}
       return {profileId:active.id,profileName:active.name,scenarioId:s.id,observedOn:date.value,notes:note.value.trim(),
+        conditions:normalizeConditions(Object.fromEntries(Object.entries(conditionInputs).map(([k,v])=>[k,v.value]))),
         ownerSigns:[...signList.querySelectorAll('input:checked')].map(i=>i.value),measure:measured.value};
     }
     if(existing){
@@ -206,6 +221,44 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
     if(!result.patterns.length)el(box,'p','Todavía no aparecen señales repetidas comparables en días distintos.');
     for(const p of result.patterns)el(box,'p','En '+p.days.length+' de '+result.dayCount+' días con señales revisables aparece esta señal estimada · '+p.description+'.');
     el(box,'p','Las escenas y la cámara pueden variar. Revisa las imágenes y el contexto antes de sacar conclusiones.','muted');
+  }
+  let profileClips=new Map();
+  function personalPanel(parent,personal){
+    const panel=el(parent,'details','','plan-panel');
+    el(panel,'summary','Perfil longitudinal de '+active.name);
+    el(panel,'p','Compara señales y notas de días distintos. Las tendencias dependen de la situación y de la calidad de las grabaciones.','muted');
+    el(panel,'p',personal.reviewedDays.length+' días con vídeo revisable · '+personal.situations+' situaciones.');
+    for(const dim of personal.dimensions){
+      if(!dim.notes.length&&!dim.video.length)continue;
+      const box=el(panel,'details','','criterion-item');el(box,'summary',dim.name);
+      for(const p of dimensionPatterns(dim)){
+        el(box,'p','Repetición estimada · '+p.label+' · '+p.days+
+          (p.measured?' de '+p.eligible+' días evaluables':' días con señal observada')+' · '+p.scenario+'.');
+        el(box,'p',p.conditions,'muted');
+      }
+      const signs=new Map();
+      for(const n of dim.notes){
+        const label=ownerOptions(n.scenarioId).find(([k])=>k===n.sign)?.[1];if(!label)continue;
+        const key=n.scenarioId+'|'+n.sign;
+        const item=signs.get(key)||{label,scenario:n.scenario,days:new Set(),id:n.clipId};
+        item.days.add(n.day);signs.set(key,item);
+      }
+      for(const n of [...signs.values()].sort((a,b)=>b.days.size-a.days.size).slice(0,5))
+        el(box,'p','Según tus notas · '+n.label+' · '+n.scenario+' · '+n.days.size+' día(s).');
+      const records=dim.video.slice().sort((a,b)=>b.day.localeCompare(a.day));
+      for(const v of records.slice(0,5)){
+        const row=el(box,'div','','story-moment');
+        el(row,'p','Vídeo · '+dateLabel(v.day)+' · '+v.scenario+' · '+v.label+
+          (v.eligible!==undefined?' · '+v.count+' de '+v.eligible+' '+v.unit:' · señal estimada')+'.');
+        if(v.conditions)el(row,'p',v.conditions,'muted');
+        const c=profileClips.get(v.clipId);
+        if(c)button(row,'Abrir registro',()=>openSaved(c,!!c.report),'subtle');
+      }
+      if(records.length>5)el(box,'p','Hay más muestras en los registros de cada situación.','muted');
+    }
+    if(!personal.reviewedDays.length&&!personal.dimensions.some(d=>d.notes.length))
+      el(panel,'p','Aún faltan registros vinculados para describir tendencias.','muted');
+    el(panel,'p','Este perfil organiza evidencias de tu perro. El detector visual conserva sus pesos y puede equivocarse.','safety-note');
   }
   function criteriaPanel(parent,plan){
     const panel=el(parent,'details','','plan-panel criteria-panel');
@@ -285,7 +338,9 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
         }
         linkId=null;
       }
-      const plan=planFor(active,clips),next=nextStep(plan);
+      const plan=planFor(active,clips),personal=buildPersonalProfile(active,plan);
+      profileClips=new Map(clips.map(c=>[c.id,c]));
+      const suggestions=recommendations(plan,personal),next=suggestions[0]||nextStep(plan);
       const covered=plan.filter(s=>s.days.length>0),days=new Set(covered.flatMap(s=>s.days));
       const summary=el(root,'section','','plan-panel');
       el(summary,'h2','Lo que sabemos hasta ahora');
@@ -294,12 +349,14 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
         el(summary,'p',covered.map(s=>s.title).join(' · '),'muted');
       }else el(summary,'p','Todavía no hay vídeos con señales suficientes vinculados a este perfil. Empieza por una rutina sencilla.');
       el(summary,'p','Las observaciones describen escenas concretas. Para entender cambios, compara el contexto y tus notas.','muted');
+      personalPanel(root,personal);
       criteriaPanel(root,plan);
       const intro=el(root,'section','','narration');
       el(intro,'p','SIGUIENTE PASO','eyebrow');
       if(next){
         el(intro,'h2',next.scenario.title);
         el(intro,'p',next.action==='review'?'Ya hay un vídeo pendiente de analizar o revisar. Empieza por ese registro.':next.scenario.prompt);
+        if(next.reason)el(intro,'p',next.reason,'muted');
         button(intro,next.action==='review'?'Revisar registro':'Preparar vídeo',async()=>{
           if(next.action==='review'){
             const item=next.scenario.items.find(x=>['pending','review'].includes(x.state)||(x.state==='reviewable'&&!x.day));
@@ -307,6 +364,17 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
             else if(item)await openSaved(item.clip,!!item.clip.report);
           }else{selection=next.scenario.id;await render();root.querySelector('.plan-detail')?.scrollIntoView({block:'start'});}
         },'primary');
+        for(const suggestion of suggestions.slice(1)){
+          const item=el(intro,'div','','story-moment');
+          el(item,'strong',suggestion.scenario.title);el(item,'p',suggestion.reason,'muted');
+          button(item,suggestion.action==='review'?'Revisar registro':'Preparar vídeo',async()=>{
+            if(suggestion.action==='review'){
+              const record=suggestion.scenario.items.find(x=>['pending','review'].includes(x.state)||(x.state==='reviewable'&&!x.day));
+              if(record?.state==='reviewable'&&!record.day)await openLink(record.clip.id);
+              else if(record)await openSaved(record.clip,!!record.clip.report);
+            }else{selection=suggestion.scenario.id;await render();root.querySelector('.plan-detail')?.scrollIntoView({block:'start'});}
+          },'subtle');
+        }
       }else el(intro,'p','Has cubierto las sugerencias activas. Puedes añadir observaciones cuando surjan nuevas situaciones.');
       el(root,'h2','Situaciones para conocer a '+active.name);
       el(root,'p','Son objetivos orientativos. Repetir en días distintos ayuda a comparar situaciones. Las copias idénticas de hasta 64 MB se cuentan una vez. La cantidad de vídeos no establece un diagnóstico.','muted');
@@ -314,30 +382,54 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
         const s=plan.find(x=>x.id===selection);
         if(s){const holder=el(root,'div','','plan-detail');detail(holder,s);}
       }
-      for(const s of plan){
-        const card=el(root,'section','','plan-panel');
-        el(card,'h3',s.title);
-        el(card,'p',s.skipped?'Omitida':s.days.length+' días revisables · '+s.suggestedDays+' sugeridos','progress-label');
-        if(s.paused)el(card,'p',s.paused,'safety-note');
-        if(!s.skipped&&!s.paused){
-          el(card,'p',tailoredScenario(s,active).duration,'muted');
-          if(s.pending)el(card,'p',s.pending+' registro(s) por analizar o revisar.','muted');
-          if(s.duplicates)el(card,'p',s.duplicates+' copia(s) sin contar.','muted');
-          const tools=el(card,'div','','tools');
-          button(tools,'Preparar vídeo',async()=>{selection=s.id;await render();root.querySelector('.plan-detail')?.scrollIntoView({block:'start'});});
-          button(tools,'Omitir',()=>setSkipped(s.id,true),'subtle');
-        }else if(s.paused){
-          el(card,'p','Puedes revisar los registros existentes.','muted');
-        }else if(!(s.id==='alone'&&active.alone==='no')){
-          button(card,'Volver a incluir',()=>setSkipped(s.id,false),'subtle');
-        }else el(card,'p','Puedes cambiar esta opción al editar el perfil.','muted');
-        const insight=contextInsight(s);
-        if(insight&&!s.paused)el(card,'p',insight,'safety-note');
-        if(s.items.length){
-          const details=el(card,'details');el(details,'summary','Registros y comparación');
-          showItems(details,s);showPatterns(details,s);
+      const filters=el(root,'div','','plan-panel stack');
+      const search=field(filters,'Buscar una rutina');search.type='search';search.placeholder='Patinete, descanso, saludo…';
+      const category=field(filters,'Filtrar por grupo','select');option(category,'','Todos los grupos');
+      for(const [id,title] of GROUPS)option(category,id,title);
+      const groups=[];
+      for(const [id,title] of GROUPS){
+        const group=el(root,'details','','plan-panel');
+        const items=plan.filter(s=>routineMeta(s).group===id);
+        el(group,'summary',title+' · '+items.length+' rutinas');
+        group.open=id==='home';
+        const cards=[];groups.push({group,cards,id});
+        for(const s of items){
+          const card=el(group,'section','','plan-panel');
+          cards.push({card,search:(s.title+' '+s.prompt+' '+s.context).toLocaleLowerCase('es')});
+          el(card,'h3',s.title);
+          el(card,'p',s.skipped?'Omitida':s.days.length+' días revisables · '+s.suggestedDays+' sugeridos','progress-label');
+          if(s.paused)el(card,'p',s.paused,'safety-note');
+          if(!s.skipped&&!s.paused){
+            el(card,'p',tailoredScenario(s,active).duration,'muted');
+            if(s.pending)el(card,'p',s.pending+' registro(s) por analizar o revisar.','muted');
+            if(s.duplicates)el(card,'p',s.duplicates+' copia(s) sin contar.','muted');
+            const tools=el(card,'div','','tools');
+            button(tools,'Preparar vídeo',async()=>{selection=s.id;await render();root.querySelector('.plan-detail')?.scrollIntoView({block:'start'});});
+            button(tools,'Omitir',()=>setSkipped(s.id,true),'subtle');
+          }else if(s.paused){
+            el(card,'p','Puedes revisar los registros existentes.','muted');
+          }else if(!(routineMeta(s).flags.includes('alone')&&active.alone==='no')){
+            button(card,'Volver a incluir',()=>setSkipped(s.id,false),'subtle');
+          }else el(card,'Puedes cambiar esta opción al editar el perfil.','muted');
+          const insight=contextInsight(s);
+          if(insight&&!s.paused)el(card,'p',insight,'safety-note');
+          if(s.items.length){
+            const details=el(card,'details');el(details,'summary','Registros y comparación');
+            showItems(details,s);showPatterns(details,s);
+          }
         }
       }
+      function filterGroups(){
+        const q=search.value.trim().toLocaleLowerCase('es');
+        for(const {group,cards,id} of groups){
+          let count=0;
+          for(const item of cards){item.card.hidden=!!q&&!item.search.includes(q);if(!item.card.hidden)count++;}
+          group.hidden=(!!category.value&&category.value!==id)||!count;
+          if(q||category.value)group.open=!group.hidden;
+          else group.open=id==='home';
+        }
+      }
+      search.oninput=filterGroups;category.onchange=filterGroups;
       el(root,'p','Los perfiles y vídeos quedan en este navegador. Las señales son estimaciones experimentales. Ante cambios bruscos, dolor o riesgo de mordida, consulta con un veterinario o profesional de conducta cualificado.','muted');
     }catch(err){
       if(token!==run)return;
@@ -351,5 +443,13 @@ export function createPlanUI({navigate,openSaved,startObservation,onProfileChang
     if(p){active=p;storeId(p.id);onProfileChange?.(p);}
     selection=null;linkId=id;returnToReport=fromReport;await navigate('plan');
   }
-  return {initialize,render,openLink,getActive:()=>active,nameFor:id=>profiles.find(p=>p.id===id)?.name,clearSelection:()=>{selection=null;linkId=null;returnToReport=false;}};
+  async function comparisonFor(clip){
+    const o=clip?.observation;if(!o?.profileId||!o.observedOn||!clip.report)return null;
+    const allProfiles=await db.getProfiles(),profile=allProfiles.find(p=>p.id===o.profileId);
+    const scenario=scenarioById(o.scenarioId);if(!profile||!scenario||!validDay(o.observedOn))return null;
+    const plan=planFor(profile,await db.getClips()),personal=buildPersonalProfile(profile,plan);
+    const clean=reviewedRows(clip.rows||[],clip.annotations||[],clip.report.targetId);
+    return {name:profile.name,comparisons:compareToBaseline(personal,scenario,o.conditions,clean,clip.report,clip.id,o.observedOn)};
+  }
+  return {initialize,render,openLink,comparisonFor,getActive:()=>active,nameFor:id=>profiles.find(p=>p.id===id)?.name,clearSelection:()=>{selection=null;linkId=null;returnToReport=false;}};
 }

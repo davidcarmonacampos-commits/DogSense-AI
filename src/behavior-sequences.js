@@ -1,6 +1,6 @@
-import {mapScenePoint} from './scene-motion.js?v=0.31';
-import {isDogEvidence} from './dog-evidence.js?v=0.31';
-import {SCENE_LABELS} from './scene-evidence.js?v=0.31';
+import {mapScenePoint} from './scene-motion.js?v=0.32';
+import {isDogEvidence} from './dog-evidence.js?v=0.32';
+import {SCENE_LABELS} from './scene-evidence.js?v=0.32';
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const center=b=>({x:b[0]+b[2]/2,y:b[1]+b[3]/2});
 const dot=(a,b)=>a.x*b.x+a.y*b.y;
@@ -27,7 +27,7 @@ function objectGroups(rows,id){
   const groups=[];
   for(const row of rows){
     const dog=(row.dogs||[]).find(d=>d.trackId===id);
-    if(!isDogEvidence(dog))continue;
+    if(!isDogEvidence(dog)||row.quality?.lowLight||row.quality?.lowDetail)continue;
     const dc=center(dog.bbox),scale=Math.hypot(dog.bbox[2],dog.bbox[3])*.55;
     for(const o of row.sceneObjects||[]){
       if(!SCENE_LABELS[o.kind]||!Array.isArray(o.bbox))continue;
@@ -81,7 +81,7 @@ function leading(rows,id){
   let previous=null,run=null;const out=[];
   function finish(){if(run&&run.count>=2)out.push(run);run=null;}
   for(const row of rows){
-    const d=(row.dogs||[]).find(x=>x.trackId===id),p=isDogEvidence(d)?torso(d):null;
+    const d=(row.dogs||[]).find(x=>x.trackId===id),p=isDogEvidence(d)&&!row.quality?.lowLight&&!row.quality?.lowDetail?torso(d):null;
     const people=row.people||[],shift=row.sceneMotion;
     let match=null;
     if(p&&previous&&shift&&Math.abs(shift.from-previous.row.time)<.05&&

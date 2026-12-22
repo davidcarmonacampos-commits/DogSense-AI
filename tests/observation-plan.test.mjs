@@ -43,7 +43,7 @@ test('a reviewed copy is preferred over an unanalyzed copy',()=>{
 test('next step reviews existing material and respects omissions and safety',()=>{
   const c=clip(1,'rest');c.report=null;
   assert.equal(nextStep(planFor(profile,[c])).action,'review');
-  const p={...profile,alone:'no',skippedContexts:['rest','walk','social','play','recovery','encounter','sound','meal','training','handling']};
+  const p={...profile,alone:'no',skippedContexts:SCENARIOS.map(s=>s.id)};
   assert.equal(nextStep(planFor(p,[])),null);
   const a=clip(2,'alone');a.observation.ownerSigns=['distress'];
   const b=clip(3,'walk');b.observation.ownerSigns=['risk'];
@@ -67,7 +67,7 @@ test('comparisons distinguish owner observations from model events',()=>{
   assert.equal(result.dayCount,2);assert.equal(result.patterns[0].days.length,2);
   assert.match(contextInsight(p),/distintos motivos/);
   assert.ok(ownerOptions('walk').some(([key])=>key==='pull'));
-  assert.equal(SCENARIOS.length,11);
+  assert.ok(SCENARIOS.length>=50);
 });
 test('fingerprints are deterministic for small local files',async()=>{
   const a=await fingerprintBlob(new Blob(['perro'])),b=await fingerprintBlob(new Blob(['perro']));

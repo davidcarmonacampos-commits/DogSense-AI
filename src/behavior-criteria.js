@@ -1,5 +1,6 @@
-import {poseSignals,poseChange,jointAngle} from './analysis.js?v=0.31';
-import {mapScenePoint} from './scene-motion.js?v=0.31';
+import {poseSignals,poseChange,jointAngle} from './analysis.js?v=0.32';
+import {mapScenePoint} from './scene-motion.js?v=0.32';
+import {EXTRA_SCENARIOS,extraCriterion} from './routine-catalog.js?v=0.32';
 
 // Research informs what to observe. All computer-vision thresholds below are
 // engineering heuristics and have not been validated as temperament measures.
@@ -140,7 +141,8 @@ export function markedSequences(rows,report,marks=[]){
 }
 export const STIMULI=[
   ['unknown','Sin indicar'],['dog','Otro perro'],['person','Una persona'],['sound','Un sonido'],
-  ['touch','Contacto o cuidado'],['cue','Una señal conocida'],['departure','Salida del dueño'],['other','Otro']
+  ['touch','Contacto o cuidado'],['cue','Una señal conocida'],['departure','Salida del dueño'],
+  ['scooter','Un patinete'],['bicycle','Una bicicleta'],['vehicle','Un vehículo'],['other','Otro']
 ];
 const SIGN_CRITERIA={
   rest:{settle:'activity',move:'activity',distress:'avoidance'},
@@ -157,7 +159,7 @@ const SIGN_CRITERIA={
 };
 export function ownerCriterion(scenario,key){
   if(key==='calm')return null;
-  return SIGN_CRITERIA[scenario]?.[key]||null;
+  return SIGN_CRITERIA[scenario]?.[key]||extraCriterion(EXTRA_SCENARIOS.find(s=>s.id===scenario),key)||null;
 }
 export function normalizeOwnerMeasure(input={}){
   const str=v=>v==null?'':String(v).trim();

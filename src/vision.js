@@ -1,8 +1,8 @@
-import {Tracker, iou, LINKS} from './analysis.js?v=0.31';
-import {detectorEngine} from './detector.js?v=0.31';
-import {ManualTracker,grayPixels} from './manual-tracker.js?v=0.31';
-import {SceneMotion} from './scene-motion.js?v=0.31';
-import {dogCandidates,isDogEvidence,needsSearch} from './dog-evidence.js?v=0.31';
+import {Tracker, iou, LINKS} from './analysis.js?v=0.32';
+import {detectorEngine} from './detector.js?v=0.32';
+import {ManualTracker,grayPixels} from './manual-tracker.js?v=0.32';
+import {SceneMotion} from './scene-motion.js?v=0.32';
+import {dogCandidates,isDogEvidence,needsSearch} from './dog-evidence.js?v=0.32';
 const scripts=new Map();
 function script(url){
   if(!scripts.has(url))scripts.set(url,new Promise((resolve,reject)=>{
@@ -32,7 +32,7 @@ class PoseEngine {
   constructor(){this.worker=null;this.pending=new Map();this.next=0;this.ready=null;this.progress=()=>{};}
   request(type,rgba){
     if(!this.worker){
-      this.worker=new Worker(new URL('./pose-worker.js?v=0.31',import.meta.url));
+      this.worker=new Worker(new URL('./pose-worker.js?v=0.32',import.meta.url));
       this.worker.onmessage=({data})=>{
         if(data.type==='progress'){this.progress(data.value);return;}
         const p=this.pending.get(data.id);if(!p)return;

@@ -1,6 +1,6 @@
 # DogSense AI
 
-Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.31 relaciona cambios de movimiento con posibles estímulos del entorno y permite unir fragmentos de una misma trayectoria.
+Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.32 amplía el plan a 51 rutinas y añade perfiles longitudinales, recomendaciones y referencias visuales confirmadas por el propietario.
 
 ## Uso
 
@@ -16,6 +16,12 @@ El informe comienza con una narración breve y el número de muestras donde se l
 Los archivos privados se procesan en el dispositivo. Las bibliotecas y los modelos se descargan de servicios externos. Los vídeos de ejemplo se descargan desde Wikimedia Commons al seleccionarlos. Las anotaciones se guardan localmente y no entrenan los modelos automáticamente. Conserva una copia de los originales importantes porque el navegador puede liberar espacio y borrar datos locales.
 
 ## Plan de observación
+
+El catálogo se organiza en casa y descanso, paseos y entorno, relaciones, juego y aprendizaje, y cuidados y autonomía. Se puede buscar y omitir rutinas. El perfil longitudinal reúne notas y estimaciones por perro. Las recomendaciones priorizan registros pendientes, situaciones poco cubiertas y señales que merecen contexto. Las situaciones con riesgo comunicado se pausan.
+
+Para personalizar, sube vídeos desde el plan o vincúlalos desde el informe. Indica el día y, si lo sabes, el entorno, la compañía, la correa y el momento del día. En un informe vinculado puedes consultar días anteriores de la misma rutina y condiciones. Puedes confirmar visualmente una trayectoria como perteneciente al perro y usar sus colores como referencia para revisar otros vídeos. La iluminación y el fondo pueden alterar el parecido.
+
+El perfil adapta comparaciones y propuestas a los registros disponibles. El detector y sus pesos permanecen fijos. Más vídeos pueden ampliar el historial y mejorar la cobertura del contexto, pero no garantizan una mejor detección o identidad. Consulta [el método del perfil](docs/plan-personalizado.md).
 
 En **Plan** se pueden crear perfiles separados y elegir pequeñas observaciones de descanso, paseo, interacción, juego, vuelta a la calma, ausencias habituales, encuentros, sonidos y comida. Cada propuesta incluye una duración orientativa y pautas de seguridad. Las sugerencias se pueden omitir o volver a incluir y se adaptan a la etapa de vida y a las notas del propietario.
 

@@ -1,6 +1,7 @@
-import {reviewedRows} from './behavior-criteria.js?v=0.31';
+import {reviewedRows} from './behavior-criteria.js?v=0.32';
+import {EXTRA_SCENARIOS,extraOptions,routineMeta} from './routine-catalog.js?v=0.32';
 // Suggested collection targets are practical prompts, never diagnostic thresholds.
-export const SCENARIOS=[
+const BASE_SCENARIOS=[
   {id:'rest',title:'Descanso en casa',context:'Descanso',priority:1,days:2,duration:'30–60 segundos',
     prompt:'Graba un momento tranquilo en el que descanse por iniciativa propia.',
     question:'¿Qué estaba pasando antes y pudo descansar después?',
@@ -46,6 +47,7 @@ export const SCENARIOS=[
     question:'¿Qué cuidado era y pudo apartarse o hacer una pausa?',
     care:'Detén el contacto si se aparta o muestra incomodidad. No pruebes su reacción tocando una zona dolorosa.'}
 ];
+export const SCENARIOS=[...BASE_SCENARIOS,...EXTRA_SCENARIOS];
 const COMMON=[['calm','Parecía tranquilo'],['unclear','No estoy seguro']];
 const SIGNS={
   rest:[['settle','Se tumbó o descansó'],['move','Se levantó o cambió de sitio'],['distress','Parecía incómodo']],
@@ -61,7 +63,7 @@ const SIGNS={
   handling:[['avoid','Se apartó del contacto'],['distress','Parecía incómodo'],['risk','Hubo riesgo de mordida']]
 };
 export const scenarioById=id=>SCENARIOS.find(s=>s.id===id)||null;
-export function ownerOptions(id){return [...(SIGNS[id]||[]),...COMMON];}
+export function ownerOptions(id){return [...(SIGNS[id]||extraOptions(scenarioById(id))),...COMMON];}
 export function ownerLabel(id,key){return ownerOptions(id).find(([v])=>v===key)?.[1]||'';}
 export function localDay(date=new Date()){
   const d=date instanceof Date?date:new Date(date);
@@ -105,16 +107,21 @@ export function planFor(profile,clips){
     if(hash&&best.get(hash)?.entry!==entry)entry.state='duplicate';
   }
   const risk=entries.some(e=>(e.clip.observation.ownerSigns||[]).includes('risk'));
-  const aloneDistress=entries.some(e=>e.scenarioId==='alone'&&(e.clip.observation.ownerSigns||[]).includes('distress'));
+  const aloneDistress=entries.some(e=>routineMeta(scenarioById(e.scenarioId)).flags.includes('alone')&&
+    (e.clip.observation.ownerSigns||[]).includes('distress'));
   const walkReaction=entries.some(e=>['walk','encounter'].includes(e.scenarioId)&&
     (e.clip.observation.ownerSigns||[]).some(v=>['bark','pull','avoid'].includes(v)));
   return SCENARIOS.map(s=>{
     const items=entries.filter(e=>e.scenarioId===s.id);
     const days=[...new Set(items.filter(e=>e.state==='reviewable'&&e.day).map(e=>e.day))].sort();
-    const skipped=(profile.skippedContexts||[]).includes(s.id)||(s.id==='alone'&&profile.alone==='no');
-    const paused=s.id==='alone'&&aloneDistress?'Se ha anotado angustia al quedarse solo. Evita nuevas ausencias para grabar y consulta con un profesional.':
-      risk&&['encounter','social','play','meal','handling','training'].includes(s.id)?'Se ha anotado riesgo de mordida. Evita preparar estas situaciones y consulta con un profesional.':
-      s.id==='handling'&&entries.some(e=>e.scenarioId==='handling'&&(e.clip.observation.ownerSigns||[]).includes('distress'))?
+    const meta=routineMeta(s);
+    const skipped=(profile.skippedContexts||[]).includes(s.id)||(meta.flags.includes('alone')&&profile.alone==='no');
+    const paused=meta.flags.includes('alone')&&aloneDistress?'Se ha anotado angustia al quedarse solo. Evita nuevas ausencias para grabar y consulta con un profesional.':
+      risk&&(['encounter','social','play','meal','handling','training'].includes(s.id)||
+        meta.flags.some(f=>['social','play','trigger'].includes(f))||meta.dimensions.includes('handling')||meta.dimensions.includes('training'))?
+        'Se ha anotado riesgo de mordida. Evita preparar estas situaciones y consulta con un profesional.':
+      meta.dimensions.includes('handling')&&entries.some(e=>routineMeta(scenarioById(e.scenarioId)).dimensions.includes('handling')&&
+        (e.clip.observation.ownerSigns||[]).includes('distress'))?
         'Has anotado incomodidad durante los cuidados. Evita repetir el contacto y consulta al veterinario si puede haber dolor.':'';
     return {...s,suggestedDays:s.days,priority:s.id==='encounter'&&walkReaction?1.5:s.priority,items,days,skipped,paused,
       pending:items.filter(e=>e.state==='pending'||e.state==='review'||(e.state==='reviewable'&&!e.day)).length,
@@ -183,7 +190,7 @@ export function ownerPatterns(scenario){
 export function contextInsight(s){
   const signs=new Set(s.items.filter(e=>e.state!=='duplicate').flatMap(e=>e.clip.observation.ownerSigns||[]));
   if(signs.has('risk'))return 'Has anotado riesgo de mordida. Mantén distancia, evita provocar situaciones parecidas y consulta con un profesional de conducta cualificado.';
-  if(s.id==='alone'&&signs.has('distress'))return 'Has anotado angustia al quedarse solo. Evita alargar las ausencias para obtener más vídeos y pide orientación veterinaria o de conducta.';
+  if(routineMeta(s).flags.includes('alone')&&signs.has('distress'))return 'Has anotado angustia al quedarse solo. Evita alargar las ausencias para obtener más vídeos y pide orientación veterinaria o de conducta.';
   if(signs.has('bark')||signs.has('pull')){
     if(['walk','encounter'].includes(s.id))return 'Los ladridos o tirones anotados pueden tener distintos motivos. Observa qué ocurrió antes, a qué distancia estaba el estímulo y cómo siguió el paseo. Mantén una distancia cómoda.';
     return 'Los ladridos anotados pueden tener distintos motivos. Revisa qué ocurrió antes y si el perro pudo volver a su actividad.';
@@ -197,11 +204,11 @@ export function contextInsight(s){
 
 export function tailoredScenario(s,profile){
   if(profile.stage==='Cachorro'){
-    const duration=['rest','social','play'].includes(s.id)?'20–40 segundos':s.duration;
+    const duration=['rest','social','play'].includes(s.id)||routineMeta(s).group==='play'?'20–40 segundos':s.duration;
     return {...s,duration,care:s.care+' En cachorros, elige momentos breves y deja que se retiren o descansen.'};
   }
   if(profile.stage==='Sénior'){
-    const duration=s.id==='walk'?'30–90 segundos':s.duration;
+    const duration=s.id==='walk'||routineMeta(s).group==='walks'&&s.duration==='1–2 minutos'?'30–90 segundos':s.duration;
     return {...s,duration,care:s.care+' Adapta la observación a su movilidad y comodidad.'};
   }
   return s;

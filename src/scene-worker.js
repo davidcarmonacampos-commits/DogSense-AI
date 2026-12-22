@@ -8,8 +8,8 @@ async function init(){
     importScripts('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js');
     ort.env.wasm.numThreads=1;
     ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-    prompts=(await import('./scene-prompts.js?v=0.31')).SCENE_PROMPTS;
-    decode=(await import('./scene-evidence.js?v=0.31')).decodeScene;
+    prompts=(await import('./scene-prompts.js?v=0.32')).SCENE_PROMPTS;
+    decode=(await import('./scene-evidence.js?v=0.32')).decodeScene;
     const n=prompts.length*16,tokenIds=new BigInt64Array(n),attention=new BigInt64Array(n);
     prompts.forEach((p,i)=>p.ids.forEach((id,j)=>{tokenIds[i*16+j]=BigInt(id);attention[i*16+j]=1n;}));
     ids=new ort.Tensor('int64',tokenIds,[prompts.length,16]);
