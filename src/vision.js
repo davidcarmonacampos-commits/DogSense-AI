@@ -1,4 +1,6 @@
 import {Tracker, iou, LINKS} from './analysis.js';
+import {detectorEngine} from './detector.js';
+import {ManualTracker,grayPixels} from './manual-tracker.js';
 const scripts=new Map();
 function script(url){
   if(!scripts.has(url))scripts.set(url,new Promise((resolve,reject)=>{
@@ -9,7 +11,7 @@ function script(url){
   return scripts.get(url);
 }
 let detectorPromise=null;
-export function loadDetector(){
+function loadLegacyDetector(){
   if(!detectorPromise)detectorPromise=(async()=>{
     await script('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
     await script('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
@@ -17,6 +19,12 @@ export function loadDetector(){
     catch(e){await tf.setBackend('cpu');await tf.ready();return await cocoSsd.load({base:'mobilenet_v2'});}
   })().catch(e=>{detectorPromise=null;throw e;});
   return detectorPromise;
+}
+let preferredDetector=null;
+export function loadDetector(progress){
+  if(!preferredDetector)preferredDetector=detectorEngine.load(progress).then(()=>detectorEngine)
+    .catch(()=>loadLegacyDetector()).catch(e=>{preferredDetector=null;throw e;});
+  return preferredDetector;
 }
 class PoseEngine {
   constructor(){this.worker=null;this.pending=new Map();this.next=0;this.ready=null;this.progress=()=>{};}
@@ -62,6 +70,18 @@ function quality(source){
   const brightness=sum/l.length,detail=edge/(2*63*47);
   return {brightness,detail,lowLight:brightness<30,lowDetail:detail<3};
 }
+function appearance(source,box){
+  const c=canvas();c.width=c.height=12;const g=c.getContext('2d',{willReadFrequently:true});
+  g.drawImage(source,...box,0,0,12,12);
+  const a=g.getImageData(0,0,12,12).data,hist=Array(24).fill(0);
+  let count=0;
+  for(let y=1;y<11;y++)for(let x=1;x<11;x++){
+    if(((x-5.5)/5.5)**2+((y-5.5)/5.5)**2>1)continue;
+    const k=4*(y*12+x);count++;
+    for(let ch=0;ch<3;ch++)hist[ch*8+Math.min(7,a[k+ch]>>5)]++;
+  }
+  return hist.map(v=>v/count);
+}
 function clampBox(b,w,h){
   const x=Math.max(0,b[0]),y=Math.max(0,b[1]),r=Math.min(w,b[0]+b[2]),d=Math.min(h,b[1]+b[3]);
   return [x,y,Math.max(0,r-x),Math.max(0,d-y)];
@@ -72,7 +92,7 @@ async function cropDogs(model,c,rect){
   g.fillStyle='#808080';g.fillRect(0,0,480,480);g.drawImage(c,x,y,tw,th,ox,oy,tw*scale,th*scale);
   const hits=[];
   for(const p of await model.detect(tile,20,.25)){
-    if(p.class!=='dog'||p.score<.4)continue;
+    if(p.class!=='dog'||p.score<(model===detectorEngine ? .24 : .4))continue;
     const [a,b,d,e]=p.bbox,raw=[x+(a-ox)/scale,y+(b-oy)/scale,d/scale,e/scale];
     const left=Math.max(x,raw[0]),top=Math.max(y,raw[1]);
     const right=Math.min(x+tw,raw[0]+raw[2]),bottom=Math.min(y+th,raw[1]+raw[3]);
@@ -82,9 +102,12 @@ async function cropDogs(model,c,rect){
   return hits;
 }
 async function tileDogs(model,c){
-  const w=c.width,h=c.height,tw=Math.max(1,Math.round(w*.65)),th=Math.max(1,Math.round(h*.75)),out=[];
-  for(const [x,y] of [[0,(h-th)/2],[(w-tw)/2,(h-th)/2],[w-tw,(h-th)/2]])
-    out.push(...await cropDogs(model,c,[x,y,tw,th]));
+  const w=c.width,h=c.height,tw=Math.max(1,Math.round(w*.60)),th=Math.max(1,Math.round(h*.65)),out=[];
+  const rects=model===detectorEngine
+    ? [[0,0,tw,th],[(w-tw)/2,0,tw,th],[w-tw,0,tw,th],[0,h-th,tw,th],[(w-tw)/2,h-th,tw,th],[w-tw,h-th,tw,th]]
+    : [[0,(h-th)/2,tw,th],[(w-tw)/2,(h-th)/2,tw,th],[w-tw,(h-th)/2,tw,th]];
+  for(const rect of rects)
+    out.push(...await cropDogs(model,c,rect));
   const kept=[];
   for(const p of out.sort((a,b)=>b.score-a.score))if(!kept.some(q=>iou(p.bbox,q.bbox)>.4))kept.push(p);
   return kept;
@@ -104,7 +127,24 @@ async function estimate(c,bbox){
   return (await poseEngine.infer(rgba.buffer)).map(p=>({...p,x:left+p.x*side/256,y:top+p.y*side/256}));
 }
 export class VisionSession{
-  constructor(){this.tracker=new Tracker();this.index=0;this.frame=canvas();this.lastBox=null;}
+  constructor(){this.tracker=new Tracker();this.index=0;this.frame=canvas();this.lastBox=null;this.manual=null;this.small=canvas();}
+  manualImage(source){
+    const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
+    const c=this.small,scale=Math.min(1,200/Math.max(sw,sh));
+    c.width=Math.max(1,Math.round(sw*scale));c.height=Math.max(1,Math.round(sh*scale));
+    const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(source,0,0,c.width,c.height);
+    return {pixels:grayPixels(g.getImageData(0,0,c.width,c.height).data),w:c.width,h:c.height};
+  }
+  advanceManual(source,time){
+    if(!this.manual)return null;
+    const {pixels,w,h}=this.manualImage(source);return this.manual.update(pixels,w,h,time);
+  }
+  seed(source,normalized,time){
+    const {pixels,w,h}=this.manualImage(source),box=[normalized[0]*w,normalized[1]*h,normalized[2]*w,normalized[3]*h];
+    const tracker=new ManualTracker();
+    if(!tracker.seed(pixels,w,h,box,time))throw Error('La selección tiene poco detalle. Elige un fotograma más claro.');
+    this.manual=tracker;this.manualSeed={time,box:normalized};
+  }
   async analyze(source,time,{pose=false}={}){
     const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height;
     if(!sw||!sh)throw Error('La imagen todavía no está disponible.');
@@ -112,22 +152,32 @@ export class VisionSession{
     c.width=Math.max(1,Math.round(sw*ratio));c.height=Math.max(1,Math.round(sh*ratio));
     c.getContext('2d').drawImage(source,0,0,c.width,c.height);
     const q=quality(c),model=await loadDetector(),pred=await model.detect(c,30,.2);
-    let dogs=pred.filter(p=>p.class==='dog'&&p.score>=.35).map(p=>({...p,source:'global'}));
-    if(!dogs.length&&this.lastBox&&time-this.lastBox.time<=3&&time>=this.lastBox.time)
+    const threshold=model===detectorEngine ? .23 : .35;
+    let dogs=pred.filter(p=>p.class==='dog'&&p.score>=threshold).map(p=>({...p,source:'global'}));
+    if(!this.manual&&!dogs.length&&this.lastBox&&time-this.lastBox.time<=3&&time>=this.lastBox.time)
       dogs=await recoverNear(model,c,this.lastBox.bbox);
-    if(!dogs.length&&this.index%3===0)dogs=await tileDogs(model,c);
+    if(!this.manual&&!dogs.length&&this.index%12===0)dogs=await tileDogs(model,c);
     this.lastBox=dogs.length===1?{bbox:dogs[0].bbox,time}:null;
     this.index++;
     dogs=this.tracker.update(dogs,time);
-    const people=pred.filter(p=>p.class==='person'&&p.score>=.5).map(p=>({bbox:p.bbox,score:p.score}));
+    let manualLost=false;
+    if(this.manual){
+      const {pixels,w,h}=this.manualImage(source),match=this.manual.update(pixels,w,h,time);
+      if(match){
+        const [x,y,bw,bh]=match.box,box=[x*c.width/w,y*c.height/h,bw*c.width/w,bh*c.height/h];
+        dogs=dogs.filter(d=>iou(d.bbox,box)<.25);
+        dogs.unshift({class:'dog',bbox:box,trackId:0,source:'selección manual',score:null,match:match.similarity});
+      }else manualLost=true;
+    }
+    const people=pred.filter(p=>p.class==='person'&&p.score>=.4).map(p=>({bbox:p.bbox,score:p.score}));
     let poseError=null;
     if(pose){
-      for(const d of dogs.slice().sort((a,b)=>b.score-a.score).slice(0,2)){
+      for(const d of dogs.slice().sort((a,b)=>(b.trackId===0)-(a.trackId===0)||(b.score||0)-(a.score||0)).slice(0,2)){
         try{d.points=await estimate(c,d.bbox);}
         catch(e){poseError=e.message;break;}
       }
     }
-    return {time,dogs,people,quality:q,width:c.width,height:c.height,poseError};
+    return {time,dogs,people,quality:q,width:c.width,height:c.height,poseError,manualLost,detector:model.name||'COCO-SSD'};
   }
 }
 export function drawOverlay(canvas,row){
@@ -135,7 +185,7 @@ export function drawOverlay(canvas,row){
   g.lineWidth=Math.max(2,row.width/450);g.font=Math.max(12,row.width/65)+'px system-ui';
   for(const d of row.dogs){
     const [x,y,w,h]=d.bbox;g.strokeStyle='#b9ef83';g.fillStyle='#b9ef83';g.strokeRect(x,y,w,h);
-    g.fillText('Perro '+d.trackId,x,Math.max(14,y-5));
+    g.fillText(d.trackId===0?'Selección':'Perro '+d.trackId,x,Math.max(14,y-5));
     if(!d.points)continue;
     g.strokeStyle='#ffe194';g.fillStyle='#ffe194';
     for(const [a,b] of LINKS){let p=d.points[a],q=d.points[b];if(p.score<.35||q.score<.35)continue;g.beginPath();g.moveTo(p.x,p.y);g.lineTo(q.x,q.y);g.stroke();}

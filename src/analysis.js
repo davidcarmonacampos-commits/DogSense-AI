@@ -1,4 +1,4 @@
-export const VERSION = '0.25';
+export const VERSION = '0.26';
 export const JOINTS = ['ojo izquierdo','ojo derecho','nariz','cuello','base de cola','hombro izquierdo','codo izquierdo','pata delantera izquierda','hombro derecho','codo derecho','pata delantera derecha','cadera izquierda','rodilla izquierda','pata trasera izquierda','cadera derecha','rodilla derecha','pata trasera derecha'];
 export const LINKS = [[0,1],[0,2],[1,2],[2,3],[3,4],[3,5],[5,6],[6,7],[3,8],[8,9],[9,10],[4,11],[11,12],[12,13],[4,14],[14,15],[15,16]];
 const center = b => [b[0]+b[2]/2,b[1]+b[3]/2];
@@ -8,27 +8,40 @@ export function iou(a,b) {
   const union=a[2]*a[3]+b[2]*b[3]-overlap;
   return union>0?overlap/union:0;
 }
+function appearanceDistance(a,b){
+  if(!a||!b||a.length!==b.length||!a.length)return null;
+  let affinity=0;for(let i=0;i<a.length;i++)affinity+=Math.sqrt(Math.max(0,a[i]*b[i]));
+  return Math.max(0,1-affinity/3);
+}
 export class Tracker {
   constructor(){this.tracks=[];this.next=1;}
   update(detections,time) {
-    this.tracks=this.tracks.filter(t=>time>=t.time&&time-t.time<=3);
+    this.tracks=this.tracks.filter(t=>time>=t.time&&time-t.time<=(t.appearance?5:3));
     const pairs=[];
     for(const t of this.tracks) for(let i=0;i<detections.length;i++){
-      const b=detections[i].bbox, a=t.bbox, ca=center(a), cb=center(b);
+      const d=detections[i],b=d.bbox,a=t.bbox,ca=center(a),cb=center(b);
       const distance=Math.hypot(ca[0]-cb[0],ca[1]-cb[1])/Math.max(1,Math.hypot(a[2],a[3]));
-      const overlap=iou(a,b);
-      if(overlap>=0.12||distance<0.38) pairs.push({t,i,cost:distance+(1-overlap)*0.6});
+      const overlap=iou(a,b),appearance=appearanceDistance(t.appearance,d.appearance);
+      const similar=appearance!==null&&appearance<.23;
+      if((time-t.time<=3&&(overlap>=.12||distance<.38))||(similar&&distance<1.6)){
+        const penalty=appearance===null?0:appearance*2.5;
+        pairs.push({t,i,cost:distance+(1-overlap)*.6+penalty});
+      }
     }
     pairs.sort((a,b)=>a.cost-b.cost);
     const usedTracks=new Set(),usedDet=new Set(),result=new Array(detections.length);
     for(const {t,i} of pairs){
       if(usedTracks.has(t.id)||usedDet.has(i))continue;
       usedTracks.add(t.id);usedDet.add(i);
-      t.bbox=detections[i].bbox;t.time=time;result[i]={...detections[i],trackId:t.id};
+      const d=detections[i];t.bbox=d.bbox;t.time=time;
+      if(d.appearance){
+        t.appearance=t.appearance?t.appearance.map((v,k)=>.75*v+.25*d.appearance[k]):d.appearance.slice();
+      }
+      result[i]={...d,trackId:t.id};
     }
     for(let i=0;i<detections.length;i++) if(!result[i]){
-      const t={id:this.next++,bbox:detections[i].bbox,time};
-      this.tracks.push(t);result[i]={...detections[i],trackId:t.id};
+      const d=detections[i],t={id:this.next++,bbox:d.bbox,time,appearance:d.appearance?.slice()};
+      this.tracks.push(t);result[i]={...d,trackId:t.id};
     }
     return result;
   }
@@ -40,7 +53,7 @@ export function jointAngle(a,b,c){
   const x=a.x-b.x,y=a.y-b.y,u=c.x-b.x,v=c.y-b.y,den=Math.hypot(x,y)*Math.hypot(u,v);
   return den>1e-6?Math.acos(Math.max(-1,Math.min(1,(x*u+y*v)/den)))*180/Math.PI:null;
 }
-export function poseSignals(points,people=[]) {
+export function poseSignals(points,people=[],otherDogs=[]) {
   if(!Array.isArray(points)||points.length!==17)return [];
   const nose=points[2],neck=points[3],tail=points[4];
   if(![nose,neck,tail].every(visible))return [];
@@ -73,6 +86,15 @@ export function poseSignals(points,people=[]) {
       }
     }
   }
+  if(hn>torso*0.12){
+    for(const d of otherDogs){
+      if(!Array.isArray(d.bbox))continue;
+      const [x,y,w,h]=d.bbox,dx=x+w/2-nose.x,dy=y+h/2-nose.y,distance=Math.hypot(dx,dy);
+      if(distance>torso*.5&&distance<torso*4&&(hx*dx+hy*dy)/(hn*distance)>.82){
+        signals.push('cabeza orientada aproximadamente hacia otro perro en la imagen');break;
+      }
+    }
+  }
   return signals;
 }
 export function poseChange(a,b) {
@@ -89,61 +111,137 @@ export function poseChange(a,b) {
   }
   return n>=6?sum/n:null;
 }
-export function summarize(rows,{duration=0,marks=[],kind='video'}={}) {
+// A track is a temporary image-space association. It is not an animal identity.
+export function trackOptions(rows){
+  const tracks=new Map();
+  for(const r of rows)for(const d of r.dogs||[]){
+    if(!Number.isFinite(d.trackId))continue;
+    let t=tracks.get(d.trackId);
+    if(!t){t={id:d.trackId,count:0,first:r.time,last:r.time,pose:0};tracks.set(t.id,t);}
+    t.count++;t.first=Math.min(t.first,r.time);t.last=Math.max(t.last,r.time);
+    if(d.points?.length===17&&!r.quality?.lowLight&&!r.quality?.lowDetail)t.pose++;
+  }
+  return [...tracks.values()].sort((a,b)=>b.count-a.count||a.id-b.id);
+}
+export function chooseTrack(tracks,requested=null){
+  if(Number.isFinite(requested)&&tracks.some(t=>t.id===requested))return requested;
+  if(!tracks.length)return null;
+  if(tracks.length===1)return tracks[0].id;
+  return tracks[0].count>=tracks[1].count*1.5&&tracks[0].count>=3?tracks[0].id:null;
+}
+// Keep short clips dense and make the cadence explicit for longer clips.
+export function samplePlan(duration,start=0,end=duration,maxSamples=240){
+  if(!Number.isFinite(duration)||duration<=0)return null;
+  start=Math.max(0,Math.min(duration,Number.isFinite(start)?start:0));
+  end=Math.max(start,Math.min(duration,Number.isFinite(end)?end:duration));
+  const span=end-start;if(span<=0)return null;
+  const count=Math.max(1,Math.min(maxSamples,Math.ceil(span/.8)));
+  const step=span/count;
+  return {start,end,count,step,times:Array.from({length:count},(_,i)=>Math.min(duration-.001,start+(i+.5)*step))};
+}
+function filterSounds(labels){
+  return labels.some(x=>['ladrido','ladrido breve','aullido','gruñido','gemido de perro'].includes(x))
+    ? labels.filter(x=>x!=='sonido de perro') : labels;
+}
+function separation(a,b){
+  if(!a?.bbox||!b?.bbox)return null;
+  const ac=center(a.bbox),bc=center(b.bbox);
+  const scale=(Math.hypot(a.bbox[2],a.bbox[3])+Math.hypot(b.bbox[2],b.bbox[3]))/2;
+  return scale>1?Math.hypot(ac[0]-bc[0],ac[1]-bc[1])/scale:null;
+}
+// These are review suggestions grounded in nearby samples, never diagnoses.
+export function phaseInterpretation(samples){
+  const directed=samples.filter(s=>s.signals.some(x=>x.includes('hacia otro perro')));
+  const barks=samples.filter(s=>s.sounds.some(x=>x==='ladrido'||x==='ladrido breve'));
+  const close=directed.some(d=>barks.some(b=>Math.abs(d.time-b.time)<=1.6));
+  if(close&&directed.length>=2)return {
+    label:'Posible reactividad ante otro perro',
+    reason:'Hay orientación estimada hacia otro perro y sonidos compatibles con ladridos en momentos próximos.',
+    check:'Comprueba quién ladra y si el perro se acerca, se aleja o tensa la correa.'
+  };
+  if(directed.length>=2)return {
+    label:'Posible atención hacia otro perro',
+    reason:'La cabeza se estima orientada hacia otro perro en varias muestras.',
+    check:'Revisa si después se acerca, se aleja o vuelve su atención al guía.'
+  };
+  return null;
+}
+export function summarize(rows,{duration=0,marks=[],kind='video',targetId=null,range=null,sampling=null}={}) {
   const sorted=rows.filter(r=>Number.isFinite(r.time)).slice().sort((a,b)=>a.time-b.time);
-  let single=0,multiple=0,poseCount=0,previous=null;
+  const tracks=trackOptions(sorted),selected=chooseTrack(tracks,targetId);
+  let single=0,multiple=0,poseCount=0,targetCount=0,previous=null;
   const phases=[],events=[];
-  const windowSize=Math.max(5,Math.ceil(duration/24));
+  const from=range?.start??0,to=range?.end??duration;
+  const windowSize=Math.max(5,Math.ceil(Math.max(0,to-from)/24));
   const windows=new Map();
   for(const r of sorted){
-    const dogs=r.dogs||[],one=dogs.length===1,dog=one?dogs[0]:null;
-    if(one)single++;if(dogs.length>1)multiple++;
-    if(dog?.points?.length===17)poseCount++;
-    const key=Math.floor(r.time/windowSize)*windowSize;
-    if(!windows.has(key))windows.set(key,{start:key,end:Math.min(duration||r.time+windowSize,key+windowSize),count:0,single:0,pose:0,signals:new Map(),changes:[],sound:[],tags:new Map()});
-    const w=windows.get(key);w.count++;if(one)w.single++;
-    if(dog?.points?.length===17&&!r.quality?.lowLight&&!r.quality?.lowDetail){
-      w.pose++;
-      for(const s of poseSignals(dog.points,r.people||[])){
-        const key=dog.trackId+'|'+s;w.signals.set(key,(w.signals.get(key)||0)+1);
+    const dogs=r.dogs||[],dog=dogs.find(d=>d.trackId===selected)||null;
+    if(dogs.length===1)single++;if(dogs.length>1)multiple++;
+    if(dog)targetCount++;
+    const key=Math.floor(Math.max(0,r.time-from)/windowSize);
+    if(!windows.has(key))windows.set(key,{start:from+key*windowSize,end:Math.min(to||r.time+windowSize,from+(key+1)*windowSize),count:0,target:0,pose:0,signals:new Map(),changes:[],sound:[],tags:new Map(),samples:[],separations:new Map()});
+    const w=windows.get(key);w.count++;if(dog)w.target++;
+    const good=dog?.points?.length===17&&!r.quality?.lowLight&&!r.quality?.lowDetail;
+    let labels=[];
+    if(good){
+      poseCount++;w.pose++;
+      labels=poseSignals(dog.points,r.people||[],dogs.filter(d=>d!==dog));
+      for(const label of labels){
+        const e=w.signals.get(label)||{label,count:0,start:r.time,end:r.time};
+        e.count++;e.end=r.time;w.signals.set(label,e);
       }
     }
-    if(previous&&dog&&r.time>previous.time&&r.time-previous.time<=4){
-      const change=poseChange(previous.dog,dog);
-      if(change!==null)w.changes.push(change);
+    const change=previous&&dog&&good&&previous.good&&r.time>previous.time&&r.time-previous.time<=4?poseChange(previous.dog,dog):null;
+    if(change!==null)w.changes.push({time:r.time,value:change});
+    if(dog)for(const other of dogs.filter(d=>d!==dog)){
+      const value=separation(dog,other);
+      if(value===null||!Number.isFinite(other.trackId))continue;
+      const e=w.separations.get(other.trackId)||[];
+      e.push({time:r.time,value});w.separations.set(other.trackId,e);
     }
     if(Number.isFinite(r.audioDb))w.sound.push(r.audioDb);
     for(const tag of r.soundTags||[]){
       const z=w.tags.get(tag.label)||{count:0,max:0};z.count++;z.max=Math.max(z.max,tag.score);w.tags.set(tag.label,z);
     }
-    previous=dog?{time:r.time,dog}:null;
+    w.samples.push({time:r.time,visible:!!dog,signals:labels,change,others:dog?Math.max(0,dogs.length-1):0,
+      sounds:(r.soundTags||[]).map(t=>t.label),quality:!!good});
+    previous=dog?{time:r.time,dog,good}:null;
   }
   for(const w of windows.values()){
-    const grouped=new Map();
-    for(const [key,n] of w.signals){
-      if(kind!=='photo'&&n<2)continue;
-      const label=key.slice(key.indexOf('|')+1);grouped.set(label,Math.max(grouped.get(label)||0,n));
+    const evidence=[...w.signals.values()].filter(e=>kind==='photo'||e.count>=2);
+    const interactions=[];
+    for(const [other,values] of w.separations){
+      let strongest=null;
+      for(let i=0;i<values.length;i++)for(let j=i+1;j<values.length;j++){
+        const first=values[i],last=values[j],dt=last.time-first.time,delta=last.value-first.value;
+        if(dt>3.2)break;
+        if(dt>=.4&&Math.abs(delta)>.35&&(!strongest||Math.abs(delta)>strongest.magnitude))
+          strongest={other,start:first.time,end:last.time,magnitude:Math.abs(delta),direction:delta>0?'aumenta':'disminuye'};
+      }
+      if(strongest)interactions.push(strongest);
     }
-    const signals=[...grouped].map(([label,count])=>({label,count}));
-    phases.push({start:w.start,end:w.end,count:w.count,single:w.single,pose:w.pose,signals,
-      change:w.changes.length>=2?median(w.changes):null,audioDb:w.sound.length?median(w.sound):null,
-      sounds:[...w.tags].filter(([,v])=>v.count>=2||v.max>=.6).map(([label])=>label)});
+    const changes=w.changes.filter(x=>x.value>.18);
+    const repeatedChange=changes.length>=2?{count:changes.length,start:changes[0].time,end:changes.at(-1).time}:null;
+    phases.push({start:w.start,end:w.end,count:w.count,target:w.target,pose:w.pose,signals:evidence,evidence,
+      change:w.changes.length>=2?median(w.changes.map(x=>x.value)):null,repeatedChange,audioDb:w.sound.length?median(w.sound):null,
+      sounds:filterSounds([...w.tags].filter(([,v])=>v.count>=2||v.max>=.6).map(([label])=>label)),
+      samples:w.samples,interactions,interpretation:phaseInterpretation(w.samples)});
   }
   for(const m of marks)if(Number.isFinite(m.time)&&m.time>=0)events.push({time:m.time,label:String(m.label||'Estímulo')});
+  const candidates=sorted.filter(r=>!r.quality?.lowLight&&!r.quality?.lowDetail)
+    .map(r=>({time:r.time,dog:(r.dogs||[]).find(d=>d.trackId===selected)})).filter(r=>r.dog?.points);
   const responses=events.map(mark=>{
-    const candidates=sorted.filter(r=>r.dogs?.length===1&&r.dogs[0].points&&!r.quality?.lowLight&&!r.quality?.lowDetail);
     const before=candidates.filter(r=>r.time>=mark.time-5&&r.time<mark.time);
     const after=candidates.filter(r=>r.time>=mark.time&&r.time<=mark.time+8);
     if(before.length<2||after.length<2)return {...mark,change:null,recovery:null};
-    const baseline=before.at(-1).dogs[0],same=after.filter(r=>r.dogs[0].trackId===baseline.trackId);
-    if(same.length<2||before.at(-2).dogs[0].trackId!==baseline.trackId)return {...mark,change:null,recovery:null};
-    const differences=same.map(r=>({time:r.time,value:poseChange(baseline,r.dogs[0])})).filter(x=>x.value!==null);
-    const first=differences.find(x=>x.value>.18);
-    const tail=differences.slice(-2);
+    const baseline=before.at(-1).dog;
+    const differences=after.map(r=>({time:r.time,value:poseChange(baseline,r.dog)})).filter(x=>x.value!==null);
+    const first=differences.find(x=>x.value>.18),tail=differences.slice(-2);
     const recovery=first&&tail.length===2&&tail.every(x=>x.time>first.time&&x.value<.10)?tail[0].time:null;
     return {...mark,change:first?.time??null,recovery};
   });
-  return {version:VERSION,kind,duration,frames:sorted.length,single,multiple,poseCount,phases,events,responses};
+  return {version:VERSION,kind,duration,range:{start:from,end:to},sampling,frames:sorted.length,single,multiple,poseCount,
+    targetId:selected,requestedTarget:Number.isFinite(targetId)?targetId:null,targetCount,tracks,phases,events,responses};
 }
 export function median(values){const a=values.slice().sort((x,y)=>x-y);return a.length?a[Math.floor(a.length/2)]:null;}
 export function timeLabel(t){const s=Math.max(0,Math.floor(t||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}

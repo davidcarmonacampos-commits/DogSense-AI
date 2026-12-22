@@ -39,3 +39,9 @@ summary{font-weight:700;cursor:pointer}.entry .tools{margin-bottom:0}
 .bottom button{flex:1;max-width:155px;border:0;border-radius:12px;background:transparent;display:flex;flex-direction:column;gap:1px;font-size:11px;color:var(--muted);padding:3px;min-height:48px}
 .bottom b{font-size:23px;line-height:1.1}.bottom button[aria-current=page]{background:var(--soft);color:var(--green)}
 a{color:var(--green)}
+
+#reviewOptions,#seedOptions{margin:12px 0}
+#rangeOptions .grid label{display:grid;gap:4px}
+.stage.selecting canvas{pointer-events:auto;touch-action:none;cursor:crosshair}
+#report .tools select{width:100%;font-size:13px}
+textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px}

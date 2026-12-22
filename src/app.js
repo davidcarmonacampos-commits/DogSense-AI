@@ -1,4 +1,4 @@
-import {VERSION, summarize, timeLabel} from './analysis.js';
+import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js';
 import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js';
 import * as db from './storage.js';
 import {audioClassifier} from './audio-classifier.js';
@@ -6,11 +6,17 @@ const $=id=>document.getElementById(id);
 const video=$('video'),image=$('image'),overlay=$('overlay');
 let page='home',phase='choice',mode='',epoch=0,stream=null,recording=null;
 let clip=null,objectUrl=null,controller=null,liveSession=null,liveRows=[],liveStart=0,liveTimer=null,audioContext=null,analyser=null;
-let marks=[],rows=[],lastSummary=null,poseOK=false;
+let marks=[],rows=[],lastSummary=null,poseOK=false,manualSeed=null,selecting=false,dragStart=null;
+const trackLabel=id=>id===0?'Perro seleccionado':'Perro '+id;
+const seedHint='Opcional si el perro es pequeño o el detector falla. Pausa el vídeo en un fotograma claro y encuadra al perro con el dedo.';
 const status=s=>{$('status').textContent=s;};
 function action(label,fn,disabled=false){const b=$('primaryAction');b.textContent=label;b.onclick=fn;b.disabled=disabled;}
 function setPhase(p,message){
   phase=p;$('choices').hidden=p!=='choice';$('workspace').hidden=p==='choice';
+  $('reviewOptions').hidden=p!=='review';
+  if(p==='choice')$('choiceOptions').append($('analysisOptions'));
+  if(p==='review')$('reviewModelOptions').append($('analysisOptions'));
+  $('rangeOptions').hidden=mode!=='video';$('seedOptions').hidden=mode!=='video';
   $('mark').hidden=!['recording','live'].includes(p);
   $('markDetails').hidden=!['recording','live','review','done'].includes(p)||mode==='photo';
   $('report').hidden=p!=='done';$('progress').hidden=p!=='analyzing';
@@ -38,6 +44,7 @@ function detachMedia(){
 }
 function resetWorkspace(){
   epoch++;controller?.abort();controller=null;clearTimeout(liveTimer);liveTimer=null;
+  stopSelecting();manualSeed=null;resetSeedUI();
   detachMedia();clip=null;recording=null;marks=[];rows=[];lastSummary=null;liveRows=[];
   $('report').replaceChildren();$('marksList').replaceChildren();$('progress').value=0;
   $('file').value='';$('markLabel').value='';$('markTime').value='0';
@@ -117,6 +124,8 @@ function downloadLink(item){
 function showClip(item,notice='Listo para analizar.'){
   clip=item;mode=item.blob?.type?.startsWith('image/')||/\.(jpe?g|png|heic|webp)$/i.test(item.name||'')?'photo':'video';
   marks=(item.marks||[]).slice();rows=[];lastSummary=null;detachMedia();
+  stopSelecting();manualSeed=null;resetSeedUI();
+  $('rangeStart').value='';$('rangeEnd').value='';
   if(item.blob){
     objectUrl=URL.createObjectURL(item.blob);
     if(mode==='photo'){
@@ -131,14 +140,38 @@ function showClip(item,notice='Listo para analizar.'){
 async function persist(item){
   try{await db.putClip(item);return true;}catch{return false;}
 }
-async function acceptFile(file){
+async function acceptFile(file,source=null){
   const token=++epoch;
   mode='import';setPhase('saving','Guardando el original en el diario…');action('Guardando…',null,true);
-  const item={id:db.makeId(),date:Date.now(),name:file.name||'DogSense',blob:file,context:$('context').value,marks:[]};
+  const item={id:db.makeId(),date:Date.now(),name:file.name||'DogSense',blob:file,context:$('context').value,marks:[],source};
   const saved=await persist(item);item.saved=saved;
   if(token!==epoch){if(!saved)offerDownload(item);return;}
   showClip(item,saved?'Original guardado en el diario. Puedes analizarlo.':'No se pudo guardar en el diario. Descarga una copia antes de salir.');
 }
+const examples={
+  rome:{name:'Angry dog.webm',author:'Nicholas Gemini',page:'https://commons.wikimedia.org/wiki/File:Angry_dog.webm',
+    url:'https://upload.wikimedia.org/wikipedia/commons/d/d0/Angry_dog.webm',license:'https://creativecommons.org/licenses/by-sa/3.0/'},
+  play:{name:'Goldendoodle and Black Lab puppies play fighting in slow motion.webm',author:'Tim Sweet',
+    page:'https://commons.wikimedia.org/wiki/File:Goldendoodle_and_Black_Lab_puppies_play_fighting_in_slow_motion.webm',
+    url:'https://upload.wikimedia.org/wikipedia/commons/0/04/Goldendoodle_and_Black_Lab_puppies_play_fighting_in_slow_motion.webm',
+    license:'https://creativecommons.org/licenses/by-sa/3.0/'}
+};
+async function loadExample(key){
+  const example=examples[key];if(!example)return;
+  const token=++epoch;controller?.abort();controller=new AbortController();const signal=controller.signal;
+  setPhase('loading','Descargando el vídeo público de Wikimedia Commons…');action('Descargando…',null,true);
+  try{
+    const response=await fetch(example.url,{signal,credentials:'omit'});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const blob=await response.blob();if(token!==epoch)return;
+    const file=new File([blob],example.name,{type:'video/webm'});
+    controller=null;await acceptFile(file,{author:example.author,page:example.page,license:example.license});
+  }catch(e){
+    if(token!==epoch)return;
+    controller=null;setPhase('choice','');$('modelStatus').textContent='No se pudo descargar el ejemplo. Puedes abrir la fuente y guardar el original.';
+  }
+}
+document.querySelectorAll('[data-example]').forEach(b=>b.onclick=()=>void loadExample(b.dataset.example));
 $('file').onchange=()=>{
   const f=$('file').files[0];if(!f)return;
   if(!f.type.startsWith('image/')&&!f.type.startsWith('video/')&&!/\.(mp4|mov|webm|m4v|jpe?g|png|heic|webp)$/i.test(f.name)){
@@ -235,7 +268,7 @@ function abortable(promise,signal){
   });
 }
 async function decodeAudio(blob,duration){
-  if(blob.size>80*1024*1024||duration>180||!globalThis.OfflineAudioContext)return null;
+  if(blob.size>80*1024*1024||duration>600||!globalThis.OfflineAudioContext)return null;
   try{
     const ctx=new OfflineAudioContext(1,1,16000);
     return await ctx.decodeAudioData(await blob.arrayBuffer());
@@ -273,16 +306,61 @@ async function scanContinuous(vision,signal,pose,consume){
     return Number.isFinite(video.currentTime)?video.currentTime:lastPosition;
   }finally{video.pause();}
 }
+function resetSeedUI(){
+  $('clearDog').hidden=!manualSeed;$('rangeStart').disabled=!!manualSeed;
+  $('selectDog').textContent=manualSeed?'Cambiar selección':'Marcar perro en un fotograma';
+  $('seedStatus').textContent=manualSeed?'Perro marcado en '+timeLabel(manualSeed.time)+'. Se analizarán hasta 120 segundos desde ese instante.':seedHint;
+}
+function stopSelecting(){
+  selecting=false;dragStart=null;$('stage').classList.remove('selecting');
+  if(phase==='review'){video.controls=true;clearOverlay();}
+}
+function pointerPosition(e){
+  const r=overlay.getBoundingClientRect();
+  return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))];
+}
+function selectionBox(a,b){
+  return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1])];
+}
+function paintSelection(a,b){
+  const g=overlay.getContext('2d'),[x,y,w,h]=selectionBox(a,b);
+  g.clearRect(0,0,overlay.width,overlay.height);g.strokeStyle='#d4efa3';g.lineWidth=Math.max(3,overlay.width/150);
+  g.strokeRect(x*overlay.width,y*overlay.height,w*overlay.width,h*overlay.height);
+}
+$('selectDog').onclick=()=>{
+  if(selecting){stopSelecting();resetSeedUI();return;}
+  if(!video.videoWidth||!Number.isFinite(video.duration)){status('Espera a que se cargue el vídeo.');return;}
+  video.pause();video.controls=false;overlay.width=video.videoWidth;overlay.height=video.videoHeight;
+  selecting=true;$('stage').classList.add('selecting');
+  $('selectDog').textContent='Cancelar marcado';$('seedStatus').textContent='Dibuja un recuadro alrededor del perro.';
+  $('stage').scrollIntoView({block:'center',behavior:'auto'});
+};
+overlay.addEventListener('pointerdown',e=>{
+  if(!selecting)return;e.preventDefault();dragStart=pointerPosition(e);overlay.setPointerCapture(e.pointerId);
+});
+overlay.addEventListener('pointermove',e=>{if(selecting&&dragStart){e.preventDefault();paintSelection(dragStart,pointerPosition(e));}});
+overlay.addEventListener('pointerup',e=>{
+  if(!selecting||!dragStart)return;e.preventDefault();
+  const box=selectionBox(dragStart,pointerPosition(e));dragStart=null;
+  if(box[2]*overlay.width<12||box[3]*overlay.height<12){$('seedStatus').textContent='El recuadro es demasiado pequeño. Inténtalo otra vez.';return;}
+  manualSeed={time:video.currentTime,box};
+  stopSelecting();resetSeedUI();
+  $('rangeStart').value=manualSeed.time.toFixed(2);
+  $('rangeEnd').value=Math.min(video.duration,manualSeed.time+120).toFixed(2);
+});
+overlay.addEventListener('pointercancel',()=>{dragStart=null;if(selecting)clearOverlay();});
+$('clearDog').onclick=()=>{stopSelecting();manualSeed=null;resetSeedUI();$('rangeStart').value='';$('rangeEnd').value='';};
 async function analyzeClip(){
   if(!clip?.blob||phase==='analyzing')return;
-  const current=clip,token=epoch;
+  const current=clip,token=epoch,seed=manualSeed;
+  stopSelecting();
   controller?.abort();controller=new AbortController();const signal=controller.signal;
   video.controls=false;video.pause();rows=[];lastSummary=null;
   setPhase('analyzing','Preparando el motor de visión…');action('Analizando…',null,true);
   $('cancel').textContent='Cancelar análisis';$('progress').value=0;
-  let audioPromise=null,pose=false,duration=0;
+  let audioPromise=null,pose=false,duration=0,range=null,sampling=null,audioStatus='Sin analizar';
   try{
-    await abortable(loadDetector(),signal);check(signal);
+    await abortable(loadDetector(n=>status('Preparando detector visual · '+n+' %')),signal);check(signal);
     if($('pose').checked){
       try{await abortable(poseEngine.load(n=>status('Preparando modelo corporal · '+n+' %')),signal);pose=true;}
       catch(e){status('Modelo corporal no disponible. Se usará detección visual.');}
@@ -303,18 +381,35 @@ async function analyzeClip(){
       stageSize(video.videoWidth,video.videoHeight);
       audioPromise=decodeAudio(current.blob,duration);
       if(Number.isFinite(duration)&&duration>0){
-        const count=Math.min(120,Math.max(1,Math.ceil(duration/1.5)));
-        for(let i=0;i<count;i++){
-          const t=Math.min(Math.max(0,duration-.04),(i+.5)*duration/count);
+        const rawStart=$('rangeStart').value,rawEnd=$('rangeEnd').value;
+        const start=seed?seed.time:(rawStart===''?0:Number(rawStart)),end=rawEnd===''?(seed?Math.min(duration,start+120):duration):Number(rawEnd);
+        if(seed&&end-start>120.05)throw Error('Con selección manual, el tramo máximo es de 120 segundos.');
+        if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>duration+.05||end<=start||start>=duration)
+          throw Error('El tramo debe estar dentro de la duración del vídeo y tener un final posterior al inicio.');
+        if(seed){await seek(seed.time,signal);vision.seed(video,seed.box,seed.time);}
+        const plan=samplePlan(duration,start,Math.min(end,duration));
+        if(seed)plan.times[0]=seed.time;
+        range={start:plan.start,end:plan.end};sampling={count:plan.count,step:plan.step};
+        let manualTime=seed?.time??0,manualActive=!!seed;
+        for(let i=0;i<plan.count;i++){
+          const t=plan.times[i];
+          if(manualActive){
+            while(t-manualTime>.16){
+              manualTime+=.15;await seek(manualTime,signal);
+              if(!vision.advanceManual(video,manualTime)){manualActive=false;break;}
+            }
+          }
           await seek(t,signal);
-          const row=await vision.analyze(video,t,{pose});check(signal);await consume(row);
-          $('progress').value=(i+1)/count;status('Analizando vídeo · '+Math.round(100*(i+1)/count)+' %');
+          const row=await vision.analyze(video,t,{pose});manualTime=t;check(signal);await consume(row);
+          $('progress').value=(i+1)/plan.count;status('Analizando vídeo · '+Math.round(100*(i+1)/plan.count)+' %');
         }
       }else{
         status('Vídeo sin duración conocida. Analizando durante la reproducción…');
         duration=await scanContinuous(vision,signal,pose,consume);
+        range={start:0,end:duration};
       }
       const audio=await abortable(audioPromise,signal);check(signal);
+      audioStatus=audio?'Nivel sonoro medido':'Audio no disponible, incompatible o fuera del límite de 80 MB y 10 minutos';
       for(const row of rows)row.audioDb=audioLevel(audio,row.time);
       if(audio&&$('soundModel').checked){
         try{
@@ -323,13 +418,14 @@ async function analyzeClip(){
             check(signal);rows[i].soundTags=await abortable(audioClassifier.classify(audio,rows[i].time),signal);
             status('Analizando sonidos · '+Math.round(100*(i+1)/rows.length)+' %');
           }
-        }catch(e){check(signal);status('La clasificación acústica no está disponible.');}
+          audioStatus='Clasificación acústica por muestras';
+        }catch(e){check(signal);audioStatus='Clasificación acústica interrumpida';}
       }
     }
     check(signal);
     if(token!==epoch)return;
-    const summary=summarize(rows,{duration,marks,kind:mode});lastSummary=summary;
-    const report={...summary,context:current.context||$('context').value,createdAt:Date.now(),poseUsed:pose};
+    const summary=summarize(rows,{duration,marks,kind:mode,range,sampling,targetId:seed?0:null});lastSummary=summary;
+    const report={...summary,context:current.context||$('context').value,createdAt:Date.now(),poseUsed:pose,audioStatus,source:current.source||null,manualSeed:seed||null,manualLost:rows.filter(r=>r.manualLost).length};
     current.report=report;current.rows=rows;current.marks=marks;
     try{await db.patchClip(current.id,{report,rows,marks});}
     catch{status('Informe disponible en pantalla. No se pudo actualizar el diario.');}
@@ -341,7 +437,7 @@ async function analyzeClip(){
     if(e.name==='AbortError'||signal.aborted){
       setPhase('review','Análisis cancelado. El original sigue disponible.');
     }else setPhase('review','No se pudo completar el análisis. '+e.message);
-    action('Reintentar análisis',()=>void analyzeClip());
+    video.controls=mode==='video';action('Reintentar análisis',()=>void analyzeClip());
   }finally{
     if(token===epoch){$('cancel').textContent='Volver';video.pause();controller=null;}
   }
@@ -360,7 +456,7 @@ function addMark(time,label){
   if(clip){
     clip.marks=marks;void db.patchClip(clip.id,{marks}).catch(()=>{});
     if(lastSummary){
-      const updated=summarize(clip.rows||rows,{duration:lastSummary.duration,marks,kind:lastSummary.kind});
+      const updated=summarize(clip.rows||rows,{duration:lastSummary.duration,marks,kind:lastSummary.kind,range:lastSummary.range,sampling:lastSummary.sampling,targetId:lastSummary.requestedTarget});
       lastSummary={...lastSummary,...updated};clip.report=lastSummary;
       void db.patchClip(clip.id,{report:lastSummary}).catch(()=>{});renderReport(lastSummary);
     }
@@ -377,64 +473,147 @@ $('addMark').onclick=()=>{
   if(duration&&t>duration){status('El momento supera la duración del vídeo.');return;}
   addMark(t,label);$('markLabel').value='';
 };
+function jumpTo(time){
+  if(mode!=='video'||!video.src)return;
+  video.pause();
+  const nearest=rows.reduce((a,b)=>Math.abs(a.time-time)<Math.abs(b.time-time)?a:b,{time:Infinity});
+  const show=()=>{if(Number.isFinite(nearest.time))drawOverlay(overlay,nearest);};
+  if(Math.abs(video.currentTime-time)<.025)show();else {video.addEventListener('seeked',show,{once:true});video.currentTime=time;}
+  $('stage').scrollIntoView({block:'center',behavior:'smooth'});
+}
+function updateReportTarget(report,id){
+  const next={...report,...summarize(clip?.rows||rows,{duration:report.duration,marks,kind:report.kind,
+    range:report.range,sampling:report.sampling,targetId:id})};
+  lastSummary=next;if(clip){clip.report=next;void db.patchClip(clip.id,{report:next}).catch(()=>status('No se pudo guardar la selección.'));}
+  renderReport(next);
+}
 function renderReport(report){
   const root=$('report');root.replaceChildren();root.hidden=false;
-  addText(root,'h2','Así se ha comportado Mica');
-  const usable=report.phases.filter(p=>p.signals.length);
-  const fraction=report.frames?report.single/report.frames:0;
-  let intro;
-  if(!report.frames||fraction<.5)intro='El perro no se ha localizado con suficiente continuidad. La conducta queda sin determinar.';
-  else if(!usable.length)intro='Se ha localizado al perro en buena parte de las imágenes muestreadas. Las señales anatómicas disponibles no permiten interpretar su estado.';
-  else{
-    const labels=[...new Set(usable.flatMap(p=>p.signals.map(s=>s.label)))];
-    intro='En las imágenes evaluables se estima '+labels.join(' y ')+'.';
-    if(labels.some(s=>s.includes('persona')))intro+=' Esta orientación es compatible con atención hacia alguien. La mirada exacta y la intención siguen siendo inciertas.';
-    else intro+=' Estas posiciones se estiman en dos dimensiones y dependen del ángulo de cámara.';
+  addText(root,'h2','Observaciones del vídeo');
+  addText(root,'p','Estimaciones experimentales para revisar con las imágenes. Los identificadores son temporales.');
+  if(report.source){
+    const credit=addText(root,'p','Vídeo de '+report.source.author+' · ','muted');
+    const origin=addText(credit,'a','Fuente');origin.href=report.source.page;origin.target='_blank';origin.rel='noopener';
+    credit.append(' · ');const license=addText(credit,'a','CC BY-SA 3.0');license.href=report.source.license;license.target='_blank';license.rel='noopener';
   }
-  addText(root,'p',intro);
-  if(report.kind!=='photo'){
-    addText(root,'h3','Evolución por fases');
-    for(const p of report.phases){
-      let t=timeLabel(p.start)+'–'+timeLabel(p.end);
-      const box=addText(root,'div','', 'phase');addText(box,'strong',t);
-      if(p.single/p.count<.5)addText(box,'p','Seguimiento insuficiente o ambiguo.');
-      else if(p.signals.length)addText(box,'p','Se estima '+p.signals.map(s=>s.label).join(' y ')+'.');
-      else addText(box,'p','Sin señales anatómicas repetidas suficientes.');
-      if(p.change!==null&&p.change>.18)addText(box,'p','La configuración corporal estimada cambia entre varias muestras.');
-      if(p.change!==null&&p.change<.08)addText(box,'p','La configuración corporal estimada varía poco entre muestras.');
-      if(p.audioDb!==null)addText(box,'small','Nivel sonoro relativo medido en este intervalo.');
-      if(p.sounds?.length)addText(box,'p','Sonidos compatibles con '+p.sounds.join(', ')+'. La fuente no está identificada.');
+  if(report.tracks?.length){
+    const l=addText(root,'label','Perro que quieres seguir');
+    const select=document.createElement('select');
+    const auto=document.createElement('option');auto.value='auto';auto.textContent='Automático';select.append(auto);
+    for(const t of report.tracks){
+      const o=document.createElement('option');o.value=String(t.id);
+      o.textContent=trackLabel(t.id)+' · '+t.count+' muestras · desde '+timeLabel(t.first);select.append(o);
     }
+    select.value=report.requestedTarget==null?'auto':String(report.requestedTarget);
+    select.onchange=()=>updateReportTarget(report,select.value==='auto'?null:Number(select.value));l.append(select);
+    if(mode==='video'){
+      const preview=addText(root,'button','Ver inicio de trayectoria');
+      preview.onclick=()=>{
+        const id=select.value==='auto'?report.targetId:Number(select.value);
+        const t=report.tracks.find(x=>x.id===id);
+        if(t)jumpTo(t.first);else status('Elige primero una trayectoria.');
+      };
+    }
+  }
+  if(report.targetId==null)addText(root,'p','No hay un perro dominante claramente seguido. Selecciona una trayectoria para revisar sus señales.');
+  else addText(root,'p','Trayectoria seleccionada · '+trackLabel(report.targetId)+' · '+report.targetCount+' de '+report.frames+' muestras.');
+  if(report.sampling?.step>3)addText(root,'p','El vídeo completo se ha muestreado de forma espaciada. Analiza un tramo más corto para estudiar reacciones rápidas.','muted');
+  if(report.range&&report.kind==='video')addText(root,'p','Tramo '+timeLabel(report.range.start)+'–'+timeLabel(report.range.end)+' · paso aproximado '+(report.sampling?.step||0).toFixed(1)+' s.','muted');
+  if(report.manualLost)addText(root,'p','La selección manual se perdió en '+report.manualLost+' muestras. Revisa los fotogramas o marca de nuevo al inicio de otro tramo.','muted');
+  if(report.audioStatus)addText(root,'p',report.audioStatus+'.','muted');
+  if(report.poseUsed===false)addText(root,'p','El análisis corporal no estaba disponible o se desactivó.','muted');
+  const detectors=[...new Set((clip?.rows||rows).map(r=>r.detector).filter(Boolean))];
+  if(detectors.length)addText(root,'p','Detector visual · '+detectors.join(', ')+'.','muted');
+  if(report.kind!=='photo'){
+    addText(root,'h3','Qué se observa por intervalos');
+    for(const p of report.phases){
+      const box=addText(root,'div','','phase');addText(box,'strong',timeLabel(p.start)+'–'+timeLabel(p.end));
+      if(!p.target)addText(box,'p','La trayectoria elegida no se ha localizado en estas muestras.');
+      else if(!p.pose)addText(box,'p','Perro localizado sin postura evaluable.');
+      else if(p.signals.length){
+        for(const e of p.signals)addText(box,'p',e.label+' · '+e.count+' muestras entre '+timeLabel(e.start)+' y '+timeLabel(e.end)+'.');
+      }else addText(box,'p','Hay postura estimada, sin señales repetidas suficientes.');
+      if(p.repeatedChange)addText(box,'p','Variación repetida de la postura estimada · '+p.repeatedChange.count+' cambios entre '+timeLabel(p.repeatedChange.start)+' y '+timeLabel(p.repeatedChange.end)+'. Revisa si son movimientos reales o errores de seguimiento.');
+      else if(p.change!==null&&p.change>.18)addText(box,'p','Se aprecia variación en la configuración corporal estimada entre muestras.');
+      for(const e of p.interactions||[])addText(box,'p','La separación aparente con '+trackLabel(e.other)+' '+e.direction+' entre '+timeLabel(e.start)+' y '+timeLabel(e.end)+'. La perspectiva influye y no se sabe cuál se movió.');
+      if(p.sounds?.length)addText(box,'p','Audio compatible con '+p.sounds.join(', ')+'. Fuente sin identificar.');
+      if(p.interpretation){
+        addText(box,'strong',p.interpretation.label);
+        addText(box,'p',p.interpretation.reason+' '+p.interpretation.check);
+      }
+      if(mode==='video'&&p.samples?.length){
+        const tools=addText(box,'div','','tools'),pick=document.createElement('select');
+        pick.setAttribute('aria-label','Muestra del intervalo');
+        for(const sample of p.samples){
+          const o=document.createElement('option');o.value=String(sample.time);
+          o.textContent=timeLabel(sample.time)+' · '+(sample.visible?(sample.signals[0]||'perro localizado'):'sin trayectoria');pick.append(o);
+        }
+        tools.append(pick);
+        const b=addText(tools,'button','Ver muestra');b.onclick=()=>jumpTo(Number(pick.value));
+        const fix=addText(tools,'button','Corregir');fix.onclick=()=>{
+          const panel=$('feedbackPanel'),time=$('feedbackTime');
+          if(panel&&time){panel.open=true;time.value=Number(pick.value).toFixed(1);panel.scrollIntoView({block:'center',behavior:'smooth'});}
+        };
+      }
+    }
+  }else if(report.phases?.length){
+    const signals=report.phases.flatMap(p=>p.signals||[]);
+    addText(root,'p',signals.length?signals.map(s=>s.label).join(' · '):'No hay señales corporales suficientes en esta imagen.');
+  }
+  const directed=report.phases?.some(p=>p.signals.some(s=>s.label.includes('otro perro')));
+  if(directed){
+    addText(root,'h3','Interpretación provisional');
+    addText(root,'p','La orientación estimada es compatible con atención hacia otro perro. Para valorar reactividad, revisa si aparecen ladridos, tirones o intentos de alejarse y qué ocurre después. Si hay tensión, aumenta la distancia y evita forzar el encuentro.');
   }
   if(report.events?.length){
     addText(root,'h3','Estímulos anotados');
-    const ul=addText(root,'ul','');
-    for(const m of report.events)addText(ul,'li',timeLabel(m.time)+' · '+m.label);
     for(const r of report.responses||[]){
-      const text=r.change===null?'No hay comparación corporal suficiente.':
-        'Cambio corporal estimado a '+timeLabel(r.change)+(r.recovery!==null?', con retorno aproximado a la configuración previa a '+timeLabel(r.recovery):'; sin retorno confirmado.');
-      addText(root,'p',timeLabel(r.time)+' · '+text);
+      const value=r.change===null?'Sin comparación suficiente.':'Cambio corporal estimado a '+timeLabel(r.change)+(r.recovery!==null?', con retorno aproximado a '+timeLabel(r.recovery)+'.':'; sin retorno confirmado.');
+      addText(root,'p',timeLabel(r.time)+' · '+r.label+' · '+value);
     }
-    addText(root,'p','Las marcas son humanas. La proximidad temporal no demuestra que el estímulo causara el cambio.');
+    addText(root,'p','La proximidad temporal no demuestra causalidad.','muted');
   }
-  addText(root,'p','La identidad del perro no se verifica automáticamente. No se puede confirmar tranquilidad, miedo, frustración ni contacto físico a partir de estas estimaciones.','muted');
-  const detail=addText(root,'details','');addText(detail,'summary','Detalle técnico y revisión');
-  addText(detail,'p','Versión '+report.version+' · '+report.frames+' muestras · '+report.single+' con un perro · '+report.multiple+' con varios · '+report.poseCount+' con pose estimada.');
-  addText(detail,'p','Los identificadores son temporales. Las reglas corporales son experimentales y los valores del modelo no son probabilidades calibradas. El sonido no se clasifica por tipo.');
-  const reviewLabel=addText(detail,'label','Interpretación del revisor');
+  addText(root,'p','El vídeo no confirma emociones, intención ni diagnóstico clínico. Si hay riesgo de mordida o cambios bruscos, consulta con un veterinario o profesional de conducta cualificado.','muted');
+  const detail=addText(root,'details','');detail.id='feedbackPanel';addText(detail,'summary','Revisión y correcciones');
+  addText(detail,'p','Versión '+report.version+' · '+report.frames+' muestras · '+report.multiple+' con varios perros. Las puntuaciones no son probabilidades calibradas.');
+  const reviewLabel=addText(detail,'label','Interpretación general del revisor');
   const review=document.createElement('select');
-  for(const name of ['Sin clasificar','Reposo','Atención','Juego','Incomodidad','Otra']){const o=document.createElement('option');o.textContent=name;review.append(o);}
+  for(const name of ['Sin clasificar','Reposo','Atención','Juego','Incomodidad','Reactividad posible','Otra']){const o=document.createElement('option');o.textContent=name;review.append(o);}
   review.value=clip?.review?.label||'Sin clasificar';reviewLabel.append(review);
   const label=addText(detail,'label','Observación o corrección');
-  const input=document.createElement('textarea');input.rows=3;input.value=clip?.notes||'';input.placeholder='Añade contexto si lo deseas';label.append(input);
+  const input=document.createElement('textarea');input.rows=3;input.value=clip?.notes||'';label.append(input);
   const save=addText(detail,'button','Guardar nota');save.onclick=async()=>{
     if(!clip)return;clip.notes=input.value;clip.review={label:review.value,source:'revisor',date:Date.now()};
-    try{await db.patchClip(clip.id,{notes:input.value,review:{label:review.value,source:'revisor',date:Date.now()}});status('Nota guardada.');}
+    try{await db.patchClip(clip.id,{notes:clip.notes,review:clip.review});status('Nota guardada.');}
     catch{status('No se pudo guardar la nota en este dispositivo.');}
   };
+  if(report.kind==='video'){
+    const form=addText(detail,'div','','stack');
+    addText(form,'h3','Corregir un momento concreto');
+    const tl=addText(form,'label','Segundo del vídeo');
+    const ti=document.createElement('input');ti.id='feedbackTime';ti.type='number';ti.min='0';ti.max=String(report.duration);ti.step='.1';ti.value=String(Math.round((report.range?.start||0)*10)/10);tl.append(ti);
+    const ll=addText(form,'label','Lo que observas');
+    const sel=document.createElement('select');
+    for(const name of ['Atención a otro perro','Ladrido','Se acerca','Se aleja','Pausa o reposo','Juego','Señal incorrecta','Otra']){const o=document.createElement('option');o.textContent=name;sel.append(o);}ll.append(sel);
+    const nl=addText(form,'label','Detalle');const note=document.createElement('textarea');note.rows=2;nl.append(note);
+    const add=addText(form,'button','Guardar corrección');add.onclick=async()=>{
+      const t=Number(ti.value);if(!clip||ti.value===''||!Number.isFinite(t)||t<0||t>report.duration){status('Indica un segundo válido.');return;}
+      const nearest=(clip.rows||rows).reduce((a,b)=>Math.abs(a.time-t)<Math.abs(b.time-t)?a:b,{time:Infinity});
+      const annotations=clip.annotations||[];
+      const next=[...annotations,{time:t,label:sel.value,note:note.value,version:VERSION,targetId:report.targetId,
+        sampledTime:Number.isFinite(nearest.time)?nearest.time:null,date:Date.now()}];
+      try{await db.patchClip(clip.id,{annotations:next});clip.annotations=next;note.value='';addText(form,'p',timeLabel(t)+' · '+sel.value+(next.at(-1).note?' · '+next.at(-1).note:''));status('Corrección guardada en el diario.');}
+      catch{status('No se pudo guardar la corrección.');}
+    };
+    for(const a of clip?.annotations||[])addText(form,'p',timeLabel(a.time)+' · '+a.label+(a.note?' · '+a.note:''));
+  }
+  if(clip?.blob){
+    const reanalyze=addText(root,'button','Reanalizar este archivo');
+    reanalyze.onclick=()=>{showClip(clip,'Elige otro tramo o ajusta las opciones antes de analizar.');$('stage').scrollIntoView({block:'start'});};
+  }
   const exportReport=addText(detail,'button','Exportar informe');
   exportReport.onclick=()=>downloadItem({name:'DogSense-informe-'+Date.now()+'.json',
-    blob:new Blob([JSON.stringify({report,notes:clip?.notes||'',review:clip?.review||null,rows:clip?.rows||[]},null,2)],{type:'application/json'})});
+    blob:new Blob([JSON.stringify({report,notes:clip?.notes||'',review:clip?.review||null,annotations:clip?.annotations||[],rows:clip?.rows||[]},null,2)],{type:'application/json'})});
 }
 async function startLive(){
   mode='live';liveStart=Date.now();liveRows=[];marks=[];
@@ -485,18 +664,17 @@ async function finishLive(){
   if(!await persist(item))status('No se pudo guardar la observación en el diario.');
 }
 $('soundModel').onchange=()=>{
-  $('modelStatus').textContent=$('soundModel').checked?'La clasificación se activará al analizar un vídeo con audio.':'Clasificación acústica desactivada.';
+  $('modelStatus').textContent=$('soundModel').checked?'Se clasificará el audio al analizar.':'Clasificación acústica desactivada.';
   if(!$('soundModel').checked)audioClassifier.close();
 };
-$('pose').onchange=async()=>{
-  if(!$('pose').checked){poseOK=false;poseEngine.close();$('modelStatus').textContent='Análisis corporal desactivado.';return;}
-  $('modelStatus').textContent='Preparando modelo corporal…';
-  try{
-    await poseEngine.load(n=>{$('modelStatus').textContent='Descargando modelo corporal · '+n+' %';});
-    if($('pose').checked){poseOK=true;$('modelStatus').textContent='Modelo corporal preparado.';}
-  }catch(e){
-    $('pose').checked=false;poseOK=false;$('modelStatus').textContent='No se pudo preparar el modelo. Puedes reintentarlo. '+e.message;
-  }
+$('pose').onchange=()=>{
+  if(!$('pose').checked){poseOK=false;poseEngine.close();$('modelStatus').textContent='Análisis corporal desactivado.';}
+  else $('modelStatus').textContent='El modelo corporal se preparará al analizar.';
+};
+$('useCurrent').onclick=()=>{
+  if(!Number.isFinite(video.duration))return;
+  const start=Math.min(video.currentTime,Math.max(0,video.duration-.1));
+  $('rangeStart').value=start.toFixed(1);$('rangeEnd').value=Math.min(video.duration,start+30).toFixed(1);
 };
 function downloadItem(item){
   if(!item.blob)return;

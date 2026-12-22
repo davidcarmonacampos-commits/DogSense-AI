@@ -50,11 +50,23 @@
       </div>
       <label>Contexto <select id="context"><option>Sin indicar</option><option>Descanso</option><option>Paseo</option><option>Juego</option><option>En casa</option></select></label>
       <label class="check"><input id="audio" type="checkbox"> Grabar también el sonido</label>
-      <label class="check"><input id="pose" type="checkbox"> Activar análisis corporal</label>
-      <p class="muted">El modelo corporal descarga unos 51 MB. El vídeo se procesa en este dispositivo.</p>
-      <label class="check"><input id="soundModel" type="checkbox"> Clasificar sonidos de vídeos</label>
-      <p class="muted">El modelo acústico descarga unos 7,5 MB y puede detectar sonidos compatibles con ladridos, gemidos y ruidos ambientales. No identifica quién los produce.</p>
-      <p id="modelStatus" class="muted" role="status"></p>
+      <details id="examples">
+        <summary>Probar vídeos de ejemplo</summary>
+        <p>Se descargan originales con licencia abierta y se procesan en este dispositivo.</p>
+        <button data-example="rome" type="button">Perro en Roma · 59 s · 5 MB</button>
+        <p class="muted">Nicholas Gemini · <a href="https://commons.wikimedia.org/wiki/File:Angry_dog.webm" target="_blank" rel="noopener">Fuente</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
+        <button data-example="play" type="button">Dos perros jugando · 72 s · 11 MB</button>
+        <p class="muted">Tim Sweet · <a href="https://commons.wikimedia.org/wiki/File:Goldendoodle_and_Black_Lab_puppies_play_fighting_in_slow_motion.webm" target="_blank" rel="noopener">Fuente</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
+      </details>
+      <div id="choiceOptions">
+        <div id="analysisOptions" class="stack">
+          <label class="check"><input id="pose" type="checkbox" checked> Analizar postura corporal</label>
+          <p class="muted">Descarga inicial del modelo corporal de unos 51 MB al analizar.</p>
+          <label class="check"><input id="soundModel" type="checkbox" checked> Clasificar sonidos de vídeos</label>
+          <p class="muted">Descarga inicial de unos 7,5 MB. Detecta sonidos compatibles con ladridos y otros ruidos, sin identificar su fuente.</p>
+          <p id="modelStatus" class="muted" role="status"></p>
+        </div>
+      </div>
     </div>
     <input id="file" type="file" accept="video/*,image/*,.mov,.mp4,.webm,.m4v" hidden>
     <div id="workspace" hidden>
@@ -65,6 +77,23 @@
       </div>
       <p id="status" role="status" aria-live="polite"></p>
       <progress id="progress" max="1" value="0" hidden></progress>
+      <div id="reviewOptions" hidden>
+        <div id="reviewModelOptions"></div>
+        <div id="seedOptions" class="stack">
+          <button id="selectDog" type="button">Marcar perro en un fotograma</button>
+          <button id="clearDog" type="button" hidden>Quitar selección</button>
+          <p id="seedStatus" class="muted" role="status">Opcional si el perro es pequeño o el detector falla. Pausa el vídeo en un fotograma claro y encuadra al perro con el dedo.</p>
+        </div>
+        <details id="rangeOptions">
+          <summary>Elegir un tramo del vídeo</summary>
+          <p class="muted">Deja los campos vacíos para analizar todo. Para observar reacciones, un tramo de 30 a 120 segundos ofrece más detalle.</p>
+          <div class="grid">
+            <label>Desde (segundos) <input id="rangeStart" type="number" min="0" step="0.1" placeholder="Inicio"></label>
+            <label>Hasta (segundos) <input id="rangeEnd" type="number" min="0" step="0.1" placeholder="Final"></label>
+          </div>
+          <button id="useCurrent" type="button">Usar 30 segundos desde aquí</button>
+        </details>
+      </div>
       <button id="primaryAction" class="primary"></button>
       <div class="tools">
         <button id="mark" hidden>Marcar estímulo</button>
@@ -91,6 +120,24 @@
     <details><summary>Postura y atención</summary><p>Una orientación de cabeza puede ser compatible con atención hacia alguien. La mirada exacta, el contacto y la intención requieren más evidencia. Observa varios segundos y el contexto.</p></details>
     <details><summary>Incomodidad y juego</summary><p>Una postura tensa, evitar una interacción o intentar alejarse pueden ser señales de incomodidad. Un gesto aislado no determina el estado emocional. Respeta las pausas y ofrece distancia.</p></details>
     <details><summary>Bulldog inglés</summary><p>La forma del hocico y la cola corta limitan algunas señales. Si hay dificultad respiratoria, colapso o encías azuladas, busca atención veterinaria urgente.</p></details>
+    <details><summary>Vídeos para practicar</summary>
+      <p>Abre las sesiones para localizar cambios de postura, ladridos y distancia. Para analizarlas aquí necesitas un archivo que tengas permiso de utilizar.</p>
+      <ul>
+        <li><a href="https://www.youtube.com/watch?v=EPCdYnMcfTg" target="_blank" rel="noopener">Adiestramiento Canine-Service · ladridos y reacción ante otros perros</a></li>
+        <li><a href="https://www.youtube.com/watch?v=A2HZjBejPwg" target="_blank" rel="noopener">Canine-Service · reactividad durante el paseo</a></li>
+        <li><a href="https://www.youtube.com/watch?v=oo7PUffd_vM" target="_blank" rel="noopener">Lads Manor · reactividad en lugares concurridos</a></li>
+        <li><a href="https://www.youtube.com/watch?v=wLwGuyZ_oxE&amp;t=1866s" target="_blank" rel="noopener">Hamilton Dog Training · primera sesión de Zeke</a></li>
+        <li><a href="https://www.youtube.com/watch?v=1Le-fMkiy5Y" target="_blank" rel="noopener">Holistic Dog Training · encuentro con otro perro</a></li>
+        <li><a href="https://www.youtube.com/watch?v=N9SPNdQJl80" target="_blank" rel="noopener">Southend Dog Training · sesión de paseo</a></li>
+        <li><a href="https://www.youtube.com/watch?v=H7Xit2YKcvk" target="_blank" rel="noopener">Beckman's Dog Training · sesión con Bubbles</a></li>
+      </ul>
+      <p>Archivos con licencia abierta para pruebas locales</p>
+      <ul>
+        <li><a href="https://commons.wikimedia.org/wiki/File:Angry_dog.webm" target="_blank" rel="noopener">Nicholas Gemini · perro en Roma, 59 s · CC BY-SA 3.0</a></li>
+        <li><a href="https://commons.wikimedia.org/wiki/File:Goldendoodle_and_Black_Lab_puppies_play_fighting_in_slow_motion.webm" target="_blank" rel="noopener">Tim Sweet · interacción entre dos perros, 72 s</a></li>
+      </ul>
+      <p class="muted">Las sesiones son ejemplos de observación. Las técnicas de sus autores no están validadas por DogSense. Revisa las condiciones de cada archivo.</p>
+    </details>
     <details><summary>Método y fuentes</summary><p>Las reglas visuales son experimentales. El nivel sonoro es una medida de energía y no identifica vocalizaciones.</p>
       <p><a href="https://github.com/open-mmlab/mmpose" target="_blank" rel="noopener">MMPose y RTMPose</a><br>
       <a href="https://github.com/AlexTheBad/AP-10K" target="_blank" rel="noopener">AP-10K</a><br>
@@ -103,7 +150,7 @@
     <img id="avatarPreview" alt="Foto de perfil" hidden>
     <button id="removeAvatar" class="subtle">Quitar foto</button>
     <p class="muted">La foto permanece en este navegador.</p>
-    <p>DogSense AI · versión 0.25</p>
+    <p>DogSense AI · versión 0.26</p>
   </section>
 </main>
 <nav class="bottom" aria-label="Navegación principal">
