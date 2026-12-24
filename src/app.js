@@ -869,6 +869,9 @@ function renderVideoQuestionPanel(parent,report){
   const panel=addText(parent,'section','','narration video-questions');
   addText(panel,'h3','Pregúntale a DogSense sobre este vídeo');
   addText(panel,'p','El vídeo original y esta conversación quedan guardados juntos en el Diario local. El navegador puede borrar esos datos, así que conserva una copia de los vídeos importantes. Para responder, se enviará tu pregunta, hasta cuatro intercambios anteriores y un máximo de 12 fotogramas al servidor que indiques. La respuesta con IA requiere que ese servidor esté configurado.','muted');
+  const setup=addText(panel,'a','Guía para conectar el servidor de IA');
+  setup.href='https://github.com/davidcarmonacampos-commits/DogSense-AI/blob/main/docs/interpretacion-contextual.md';
+  setup.target='_blank';setup.rel='noopener';
   if((report.tracks?.length||0)>1&&report.requestedTarget==null){
     addText(panel,'p','Elige primero el perro que quieres comentar. Así las respuestas se referirán a la trayectoria correcta.');
     return;
