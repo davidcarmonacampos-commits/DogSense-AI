@@ -1,10 +1,10 @@
 # DogSense AI
 
-Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.33 incorpora lectura contextual opcional de secuencias, una narración de conducta y ajustes para reducir el trabajo del entorno.
+Aplicación web para revisar señales corporales y acústicas en vídeos, fotos y cámara. La versión 0.34 incorpora lectura contextual opcional de secuencias, una narración de conducta y ajustes para reducir el trabajo del entorno.
 
 ## Uso
 
-1. Abre la aplicación por HTTPS y entra en **Observar**. Importa un archivo o elige uno de los vídeos de ejemplo. Los originales se guardan en el diario local si el navegador dispone de espacio.
+1. Abre la aplicación por HTTPS y entra en **Observar**. Importa un archivo o elige uno de los vídeos de ejemplo. Los originales se guardan en el diario local si el navegador dispone de espacio. En el informe puedes hacer preguntas sobre el vídeo y volver a abrir las respuestas guardadas junto a esa grabación.
 2. En la pantalla previa al análisis se pueden activar los modelos corporales, acústicos y del entorno. El análisis acústico y el detector independiente del entorno están desactivados inicialmente. Las descargas iniciales aproximadas son 36 MB para el detector visual, 51 MB para el corporal, 155 MB para el entorno y 7,5 MB para el acústico, además de las bibliotecas de ejecución. El modelo del entorno se guarda en la caché del navegador cuando hay espacio y puede desactivarse.
 3. Para estudiar una reacción rápida, elige un tramo corto. El análisis completo distribuye hasta 120 muestras por el vídeo. Los intervalos largos pueden omitir sucesos rápidos.
 4. Si el detector no encuentra un perro pequeño, pausa en un fotograma claro y usa **Marcar perro en un fotograma**. Dibuja un recuadro. Si el informe tiene huecos, **Marcar perro y repetir** permite volver al vídeo. Se analizarán hasta 120 segundos desde la marca. El seguimiento manual puede perderse con cambios de perspectiva u oclusiones. Marca de nuevo para analizar otro tramo.
@@ -20,6 +20,8 @@ El procesamiento es local salvo que actives expresamente la interpretación cont
 El catálogo se organiza en casa y descanso, paseos y entorno, relaciones, juego y aprendizaje, y cuidados y autonomía. Se puede buscar y omitir rutinas. El perfil longitudinal reúne notas y estimaciones por perro. Las recomendaciones priorizan registros pendientes, situaciones poco cubiertas y señales que merecen contexto. Las situaciones con riesgo comunicado se pausan.
 
 Para personalizar, sube vídeos desde el plan o vincúlalos desde el informe. Indica el día y, si lo sabes, el entorno, la compañía, la correa y el momento del día. En un informe vinculado puedes consultar días anteriores de la misma rutina y condiciones. Puedes confirmar visualmente una trayectoria como perteneciente al perro y usar sus colores como referencia para revisar otros vídeos. La iluminación y el fondo pueden alterar el parecido.
+
+Las preguntas sobre un vídeo y sus respuestas quedan vinculadas al original en el diario local de ese navegador. Para responder con IA se envían la pregunta, hasta cuatro intercambios anteriores y un máximo de 12 fotogramas al servidor que se configure.
 
 El perfil adapta comparaciones y propuestas a los registros disponibles. El detector y sus pesos permanecen fijos. Más vídeos pueden ampliar el historial y mejorar la cobertura del contexto, pero no garantizan una mejor detección o identidad. Consulta [el método del perfil](docs/plan-personalizado.md).
 
@@ -77,3 +79,4 @@ La base IndexedDB dogsense-recordings conserva perfiles, clips y borradores. Las
 - [YAMNet de TensorFlow](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet), Apache-2.0. Conversión ONNX de [audiojs](https://huggingface.co/audiojs/yamnet), con revisión y SHA-256 fijados. La extracción de características sigue TensorFlow y [audiojs/neural](https://github.com/audiojs/neural), Apache-2.0. Etiquetas de [AudioSet](https://research.google.com/audioset/) según sus condiciones.
 - [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) y [fflate](https://github.com/101arrowz/fflate), MIT.
 - [OWL-ViT](https://github.com/google-research/scenic/tree/main/scenic/projects/owl_vit) y [modelo ONNX de Xenova](https://huggingface.co/Xenova/owlvit-base-patch32), con revisión y SHA-256 fijados. Los textos de búsqueda usan tokens precomputados del modelo.
+

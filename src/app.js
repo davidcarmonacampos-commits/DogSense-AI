@@ -1,19 +1,19 @@
-import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.33';
-import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.33';
-import * as db from './storage.js?v=0.33';
-import {audioClassifier} from './audio-classifier.js?v=0.33';
-import {narrate,storyTime} from './narrator.js?v=0.33';
-import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.33';
-import {scenarioById,fingerprintBlob,contextualReading,visualReading,ownerLabel} from './observation-plan.js?v=0.33';
-import {SOURCES,STIMULI,measureAcoustics,measureBehavior,markedSequences,interpretEvidence,reviewedRows} from './behavior-criteria.js?v=0.33';
-import {detectorEngine} from './detector.js?v=0.33';
-import {sceneDetector} from './scene-detector.js?v=0.33';
-import {SCENE_LABELS} from './scene-evidence.js?v=0.33';
-import {selectSceneRows} from './scene-sampling.js?v=0.33';
-import {mergeTracks,restoreTracks} from './track-links.js?v=0.33';
-import {localCoach} from './coach-reading.js?v=0.33';
-import {coachEndpoint,coachStatus,captureCoachFrames,requestCoach} from './coach-client.js?v=0.33';
-import {trackReference,confirmedReferences,suggestIdentity} from './identity-reference.js?v=0.33';
+import {VERSION, summarize, timeLabel, samplePlan} from './analysis.js?v=0.34';
+import {VisionSession, loadDetector, poseEngine, drawOverlay} from './vision.js?v=0.34';
+import * as db from './storage.js?v=0.34';
+import {audioClassifier} from './audio-classifier.js?v=0.34';
+import {narrate,storyTime} from './narrator.js?v=0.34';
+import {createPlanUI,isVideoClip} from './plan-ui.js?v=0.34';
+import {scenarioById,fingerprintBlob,contextualReading,visualReading,ownerLabel} from './observation-plan.js?v=0.34';
+import {SOURCES,STIMULI,measureAcoustics,measureBehavior,markedSequences,interpretEvidence,reviewedRows} from './behavior-criteria.js?v=0.34';
+import {detectorEngine} from './detector.js?v=0.34';
+import {sceneDetector} from './scene-detector.js?v=0.34';
+import {SCENE_LABELS} from './scene-evidence.js?v=0.34';
+import {selectSceneRows} from './scene-sampling.js?v=0.34';
+import {mergeTracks,restoreTracks} from './track-links.js?v=0.34';
+import {professionalReading} from './coach-reading.js?v=0.34';
+import {coachEndpoint,coachStatus,captureCoachFrames,requestCoach,requestCoachQuestion} from './coach-client.js?v=0.34';
+import {trackReference,confirmedReferences,suggestIdentity} from './identity-reference.js?v=0.34';
 async function timedCoach(signal,work){
   const child=new AbortController();
   const cancel=()=>child.abort();
@@ -641,8 +641,50 @@ function renderNarrative(parent,report){
   if(provisional)addText(card,'p','Lectura provisional de la trayectoria predominante. Si aparece otro perro o el seguimiento se corta, revisa la selección del informe.','muted');
   const expert=report.expertReading?.targetId===target&&!(clip?.annotations||[]).length
     ?report.expertReading.scenes:null;
-  const local=report.kind==='video'?localCoach(reviewData(report),target,clip?.marks||marks):[];
-  const coachCards=expert?.length?expert:local;
+  const professional=report.kind==='video'?professionalReading(reviewData(report),target,clip?.marks||marks,report,expert):null;
+  const coachCards=expert?.length?expert:[];
+  if(professional){
+    const overview=addText(card,'section','','coach-overview');
+    addText(overview,'h3','Así transcurre el vídeo');
+    addText(overview,'p',professional.summary,'story-overview');
+    if(professional.timeline.length){
+      addText(overview,'h4','Lo que se observa');
+      for(const event of professional.timeline){
+        const line=addText(overview,'div','','coach-line');
+        const end=Math.abs(event.end-event.start)>.15?'–'+storyTime(event.end):'';
+        addText(line,'strong',storyTime(event.start)+end);
+        addText(line,'p',event.text);
+        if(event.interpretation)addText(line,'p','Lectura posible · '+event.interpretation,'muted');
+        if(event.alternatives?.length)addText(line,'p','También podría ser · '+event.alternatives.join(' · '),'muted');
+        if(mode==='video'&&video.src){
+          const view=addText(line,'button','Ver este momento');
+          view.onclick=()=>jumpTo(event.evidenceTime??event.start);
+        }
+      }
+    }
+    if(professional.stimulusLines.length||professional.sceneLines.length){
+      addText(overview,'h4','Estímulo y respuesta');
+      for(const line of [...professional.stimulusLines,...professional.sceneLines].sort((a,b)=>a.time-b.time)){
+        const item=addText(overview,'div','','coach-line');
+        addText(item,'strong',storyTime(line.time));
+        addText(item,'p',line.text);
+        if(mode==='video'&&video.src){
+          const view=addText(item,'button','Ver el estímulo');
+          view.onclick=()=>jumpTo(line.time);
+        }
+      }
+    }
+    addText(overview,'h4','Qué podría significar');
+    addText(overview,'p',professional.meaning);
+    addText(overview,'h4','Qué probar en el paseo');
+    addText(overview,'p',professional.advice);
+    addText(overview,'p',professional.limits,'muted');
+    const spoken={observation:professional.summary,interpretation:professional.meaning,advice:professional.advice};
+    coachSpeech(overview,[spoken]);
+    const more=addText(card,'details','','story-moments');
+    addText(more,'summary','Señales y muestras técnicas');
+    card=more;
+  }
   if(coachCards.length){
     if(report.coachStatusText&&!expert?.length)addText(card,'p',report.coachStatusText,'muted');
     addText(card,'h3','Lectura de conducta');
@@ -664,7 +706,7 @@ function renderNarrative(parent,report){
     coachSpeech(card,coachCards);
     const more=addText(card,'details','','story-moments');
     addText(more,'summary','Señales corporales y contexto adicional');card=more;
-  }else if(report.coachStatusText)addText(card,'p',report.coachStatusText,'muted');
+  }else if(report.coachStatusText&&!professional)addText(card,'p',report.coachStatusText,'muted');
   if(story.episodes?.length){
     addText(card,'h3','Lectura de la situación');
     for(const episode of story.episodes){
@@ -820,6 +862,88 @@ function renderCoachPanel(parent,report){
       reportCoachController=null;renderReport(next);
     }catch(e){message.textContent=run.signal.aborted?'Interpretación cancelada.':e.message||'No se pudo completar la interpretación.';}
     finally{if(reportCoachController===run)reportCoachController=null;if(clip===item)video.controls=true;cancel.remove();agree.checked=false;sync();}
+  };
+}
+function renderVideoQuestionPanel(parent,report){
+  if(report.kind!=='video'||!clip?.blob)return;
+  const panel=addText(parent,'section','','narration video-questions');
+  addText(panel,'h3','Pregúntale a DogSense sobre este vídeo');
+  addText(panel,'p','El vídeo original y esta conversación quedan guardados juntos en el Diario local. El navegador puede borrar esos datos, así que conserva una copia de los vídeos importantes. Para responder, se enviará tu pregunta, hasta cuatro intercambios anteriores y un máximo de 12 fotogramas al servidor que indiques. La respuesta con IA requiere que ese servidor esté configurado.','muted');
+  if((report.tracks?.length||0)>1&&report.requestedTarget==null){
+    addText(panel,'p','Elige primero el perro que quieres comentar. Así las respuestas se referirán a la trayectoria correcta.');
+    return;
+  }
+  let history=(clip.videoQuestions||[]).filter(q=>q.targetId===report.targetId);
+  for(const entry of history){
+    const item=addText(panel,'div','','question-entry');
+    addText(item,'p','Tú · '+entry.question,'question-user');
+    addText(item,'p','DogSense · '+entry.answer);
+    if(entry.observation)addText(item,'p','Qué se ve · '+entry.observation,'muted');
+    if(entry.interpretation)addText(item,'p','Lectura posible · '+entry.interpretation,'muted');
+    if(entry.advice)addText(item,'p','Qué hacer · '+entry.advice,'muted');
+    if(entry.uncertainty)addText(item,'p','Incertidumbre · '+entry.uncertainty,'muted');
+    if(Number.isFinite(entry.evidenceTime)&&video.src){
+      const view=addText(item,'button','Ver fotograma · '+storyTime(entry.evidenceTime));
+      view.onclick=()=>jumpTo(entry.evidenceTime);
+    }
+  }
+  const questionLabel=addText(panel,'label','Tu pregunta sobre el vídeo');
+  const question=document.createElement('textarea');question.maxLength=600;question.rows=3;
+  question.placeholder='Por ejemplo, ¿qué hace Mica cuando pasa el patinete?';
+  questionLabel.append(question);
+  const endpointLabel=addText(panel,'label','Dirección del servidor con IA');
+  const endpoint=document.createElement('input');endpoint.type='url';endpoint.placeholder='https://tu-servidor.example';
+  endpoint.value=$('coachEndpoint').value;endpointLabel.append(endpoint);
+  const tokenLabel=addText(panel,'label','Código de acceso, si se requiere');
+  const token=document.createElement('input');token.type='password';token.autocomplete='off';token.value=$('coachToken').value;tokenLabel.append(token);
+  let single=null;
+  if(report.targetId==null){
+    const label=addText(panel,'label','','check');single=document.createElement('input');single.type='checkbox';
+    label.append(single,' Solo aparece un perro en el tramo');
+    addText(panel,'p','El detector no ha enlazado una trayectoria. Se enviarán fotogramas sin recuadro de seguimiento.','muted');
+  }
+  const consentLabel=addText(panel,'label','','check');
+  const consent=document.createElement('input');consent.type='checkbox';
+  consentLabel.append(consent,' Autorizo enviar esta pregunta y los fotogramas al servidor indicado');
+  const ask=addText(panel,'button','Preguntar');ask.disabled=true;
+  const message=addText(panel,'p','','muted');message.setAttribute('role','status');
+  const sync=()=>{ask.disabled=question.value.trim().length<2||!coachEndpoint(endpoint.value)||
+    !consent.checked||(single&&!single.checked);};
+  question.oninput=()=>{consent.checked=false;sync();};endpoint.oninput=()=>{consent.checked=false;sync();};
+  token.oninput=()=>{consent.checked=false;sync();};consent.onchange=sync;
+  if(single)single.onchange=sync;
+  ask.onclick=async()=>{
+    const origin=coachEndpoint(endpoint.value),item=clip,id=report.targetId,text=question.value.trim();
+    if(!origin||!text||!consent.checked||(single&&!single.checked))return;
+    const run=new AbortController();reportCoachController?.abort();reportCoachController=run;
+    video.pause();video.controls=false;ask.disabled=true;
+    const cancel=addText(panel,'button','Cancelar');cancel.onclick=()=>run.abort();
+    try{
+      message.textContent='Comprobando la conexión…';
+      await timedCoach(run.signal,s=>coachStatus(origin,token.value.trim(),s));check(run.signal);
+      const windows=await captureCoachFrames(video,item.rows||rows,id,item.marks||marks,report.range,seek,run.signal,p=>{
+        message.textContent='Preparando fotogramas · '+Math.round(p*100)+' %';
+      });
+      const previous=(item.videoQuestions||[]).filter(q=>q.targetId===id).slice(-4)
+        .map(q=>({question:q.question,answer:q.answer}));
+      message.textContent='Leyendo el vídeo y preparando la respuesta…';
+      const answer=await timedCoach(run.signal,s=>requestCoachQuestion(origin,token.value.trim(),text,previous,windows,s));
+      check(run.signal);
+      if(clip!==item||item.report?.targetId!==id)throw Error('La selección del perro ha cambiado. Vuelve a preguntar en esa trayectoria.');
+      const entry={question:text,answer:answer.answer,observation:answer.observation,
+        interpretation:answer.interpretation,advice:answer.advice,uncertainty:answer.uncertainty,
+        evidenceTime:answer.evidenceTime,targetId:id,createdAt:Date.now()};
+      const nextHistory=[...(item.videoQuestions||[]),entry];
+      await db.patchClip(item.id,{videoQuestions:nextHistory});check(run.signal);
+      item.videoQuestions=nextHistory;$('coachEndpoint').value=origin;$('coachToken').value=token.value.trim();
+      try{localStorage.setItem('dogsense-coach-endpoint',origin);}catch{}
+      reportCoachController=null;renderReport(item.report||report);
+    }catch(e){message.textContent=run.signal.aborted?'Pregunta cancelada.':e.message||'No se pudo responder sobre el vídeo.';}
+    finally{
+      if(reportCoachController===run)reportCoachController=null;
+      if(clip===item)video.controls=true;
+      cancel.remove();consent.checked=false;sync();
+    }
   };
 }
 function renderCriteria(parent,report){
@@ -984,6 +1108,7 @@ function renderReport(report){
   }
   renderNarrative(reportRoot,report);
   renderCoachPanel(reportRoot,report);
+  renderVideoQuestionPanel(reportRoot,report);
   if(isVideoClip(clip)&&clip.observation?.profileId){
     const identity=addText(reportRoot,'details','','plan-panel');identity.id='identityPanel';
     const profileId=clip.observation.profileId,name=planUI.nameFor(profileId)||clip.observation.profileName||'este perro';
@@ -1185,7 +1310,7 @@ function renderReport(report){
     // Legacy response estimates are replaced by the stricter marked sequences.
     const {responses,...exported}=report;
     const criteria=report.kind==='video'?{
-      version:'0.33',status:'experimental',measures:measureBehavior(reviewData(report),report),
+      version:'0.34',status:'experimental',measures:measureBehavior(reviewData(report),report),
       acoustics:measureAcoustics(clip?.rows||rows,report),
       markedSequences:markedSequences(reviewData(report),report,clip?.marks?.length?clip.marks:report.events||[])
     }:null;
@@ -1391,3 +1516,4 @@ if(sourceList)for(const source of Object.values(SOURCES)){
 }
 void planUI.initialize();
 document.querySelector('.bottom [data-page="home"]').setAttribute('aria-current','page');
+

@@ -1,4 +1,4 @@
-import {coachWindows} from './coach-reading.js?v=0.33';
+import {coachWindows} from './coach-reading.js?v=0.34';
 
 export function coachEndpoint(value){
   if(!value?.trim())return null;
@@ -60,3 +60,18 @@ export async function requestCoach(endpoint,token,windows,signal){
     return {...s,start:win.frames[0].time,end:win.frames.at(-1).time,evidenceTime:win.frames[i].time};
   });
 }
+
+export async function requestCoachQuestion(endpoint,token,question,history,windows,signal){
+  const res=await fetch(endpoint+'/api/ask',{method:'POST',headers:{'Content-Type':'application/json',
+    ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({question,history,windows}),signal});
+  if(!res.ok)throw Error(res.status===401?'El servicio requiere un código de acceso.':
+    res.status===429?'El servicio está ocupado. Prueba más tarde.':'El servicio no pudo responder sobre el vídeo.');
+  const data=await res.json();
+  const window=windows.find(w=>w.id===data.window_id);
+  if(!window||!Number.isInteger(data.evidence_frame)||data.evidence_frame<0||data.evidence_frame>=window.frames.length||
+    !['baja','media','alta'].includes(data.uncertainty)||
+    !['answer','observation','interpretation','advice'].every(k=>typeof data[k]==='string'&&data[k].length>0))
+    throw Error('Respuesta inválida del servicio.');
+  return {...data,evidenceTime:window.frames[data.evidence_frame].time};
+}
+

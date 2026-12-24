@@ -1,4 +1,4 @@
-export const VERSION = '0.33';
+export const VERSION = '0.34';
 export const JOINTS = ['ojo izquierdo','ojo derecho','nariz','cuello','base de cola','hombro izquierdo','codo izquierdo','pata delantera izquierda','hombro derecho','codo derecho','pata delantera derecha','cadera izquierda','rodilla izquierda','pata trasera izquierda','cadera derecha','rodilla derecha','pata trasera derecha'];
 export const LINKS = [[0,1],[0,2],[1,2],[2,3],[3,4],[3,5],[5,6],[6,7],[3,8],[8,9],[9,10],[4,11],[11,12],[12,13],[4,14],[14,15],[15,16]];
 const center = b => [b[0]+b[2]/2,b[1]+b[3]/2];
@@ -260,3 +260,4 @@ export function summarize(rows,{duration=0,marks=[],kind='video',targetId=null,r
 }
 export function median(values){const a=values.slice().sort((x,y)=>x-y);return a.length?a[Math.floor(a.length/2)]:null;}
 export function timeLabel(t){const s=Math.max(0,Math.floor(t||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
+

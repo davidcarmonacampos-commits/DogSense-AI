@@ -1,5 +1,5 @@
-import {sequenceReading} from './behavior-sequences.js?v=0.33';
-import {SCENE_LABELS} from './scene-evidence.js?v=0.33';
+import {sequenceReading} from './behavior-sequences.js?v=0.34';
+import {SCENE_LABELS} from './scene-evidence.js?v=0.34';
 
 const timeOf=e=>Number.isFinite(e.peak)?e.peak:(e.start+e.end)/2;
 const priority={jump:5,vertical:4,orient:3,pace:3,leading:2,cameraLead:1};
@@ -92,4 +92,102 @@ export function localCoach(rows,id,marks=[]){
       advice:'Revisa unos segundos antes y después. Fíjate en la dirección del cuerpo, la correa y la vuelta a su paso habitual.'});
   }
   return cards.sort((a,b)=>a.start-b.start);
+}
+
+const stamp=t=>Math.max(0,Number(t)||0);
+const labelEvent=e=>{
+  if(e.type==='jump')return 'Se estima que el cuerpo se eleva y baja, compatible con un salto.';
+  if(e.type==='vertical')return 'El tronco sube y baja con rapidez, aunque no hay detalle suficiente para confirmar un salto.';
+  if(e.type==='leading')return 'La trayectoria avanza por delante de una persona que camina en la misma dirección.';
+  if(e.type==='cameraLead')return 'La cámara acompaña el avance y el perro queda delante de ella.';
+  if(e.type==='orient')return 'La cabeza cambia de orientación entre muestras próximas.';
+  return e.text||'El ritmo de desplazamiento parece cambiar.';
+};
+const unique=items=>[...new Set(items.filter(Boolean))];
+
+// Turn separate detector signals into a short, time-ordered account. User marks
+// remain explicitly attributed to the owner, and temporal proximity is never
+// treated as proof of cause.
+export function professionalReading(rows,id,marks=[],report={},expertScenes=null){
+  if(id==null)return null;
+  const valid=(rows||[]).filter(r=>Number.isFinite(r.time)).slice().sort((a,b)=>a.time-b.time);
+  if(!valid.length)return null;
+  const {events=[]}=sequenceReading(valid,id,marks);
+  const eventList=events.slice().sort((a,b)=>a.start-b.start);
+  const ownerMarks=(marks||[]).filter(m=>Number.isFinite(m.time)&&
+    m.time>=(report.range?.start??valid[0].time)-.85&&m.time<=(report.range?.end??valid.at(-1).time)+.85);
+  const detected=valid.flatMap(r=>(r.sceneObjects||[]).map(o=>({time:r.time,kind:o.kind,score:o.score})))
+    .filter(o=>SCENE_LABELS[o.kind]);
+  const timeline=[];
+  for(const e of eventList){
+    if(timeline.some(x=>Math.abs(x.start-e.start)<.9&&Math.abs(x.end-e.end)<1.2))continue;
+    timeline.push({start:stamp(e.start),end:stamp(e.end),text:labelEvent(e),type:e.type});
+    if(timeline.length>=5)break;
+  }
+  const stimulusLines=ownerMarks.map(m=>{
+    const kind=SCENE_LABELS[m.kind],name=kind||String(m.label||'estímulo anotado por ti').slice(0,100);
+    const nearby=eventList.filter(e=>Math.abs((e.start+e.end)/2-m.time)<=1.8)
+      .sort((a,b)=>(priority[b.type]||0)-(priority[a.type]||0));
+    const leash=m.leashState==='taut'?'Anotaste la correa tirante.':m.leashState==='loose'?'Anotaste la correa floja.':'';
+    const responseCue=nearby.length?({
+      jump:'un movimiento compatible con un salto',vertical:'una subida y bajada rápida del tronco',
+      leading:'avance por delante de la persona',cameraLead:'avance delante de la cámara',
+      orient:'un cambio de orientación de la cabeza',pace:'un cambio de ritmo'
+    }[nearby[0].type]||'un cambio de conducta'):null;
+    const response=nearby.length?' Cerca de esa marca, las imágenes sugieren '+responseCue+'.':
+      ' En las muestras cercanas no se distingue un cambio repetido y claro.';
+    return {time:stamp(m.time),text:'Según tu anotación, aparece '+name+'.'+response+(leash?' '+leash:''),
+      response:nearby[0]?.type||null,leashState:m.leashState||null};
+  });
+  const sceneLines=detected.filter(o=>!ownerMarks.some(m=>Math.abs(m.time-o.time)<=1.5))
+    .slice(0,3).map(o=>({time:o.time,text:'El detector propone '+SCENE_LABELS[o.kind]+' cerca de '+o.time.toFixed(1)+' s. Comprueba el fotograma porque puede confundir objetos.'}));
+  let summary;
+  if(expertScenes?.length){
+    const ordered=expertScenes.slice().sort((a,b)=>a.start-b.start);
+    const obs=unique(ordered.map(s=>s.observation));
+    summary=obs.length===1?obs[0]:obs.length>1?obs[0].replace(/[. ]+$/,'')+'. Después, '+obs.slice(1).join(' Después, '):'No se pudo construir una lectura de esas secuencias.';
+    const scenes=ordered.slice(0,4).map(s=>({start:stamp(s.start),end:stamp(s.end),
+      text:s.observation,type:'expert',interpretation:s.interpretation,alternatives:s.alternatives||[],
+      advice:s.advice,uncertainty:s.uncertainty,evidenceTime:s.evidenceTime}));
+    const meanings=unique(expertScenes.map(s=>s.interpretation));
+    const recommendations=unique(expertScenes.map(s=>s.advice));
+    return {source:'ia',summary,timeline:scenes,stimulusLines,sceneLines,
+      meaning:meanings.join(' '),advice:recommendations.join(' '),
+      limits:coverage(report,valid.length)};
+  }
+  if(timeline.length){
+    const lead=timeline.find(e=>e.type==='leading'||e.type==='cameraLead');
+    summary=lead
+      ?lead.text
+      :timeline.length?timeline.slice(0,2).map(e=>e.text).join(' Después, '):
+      'Durante el tramo no hay una secuencia corporal suficientemente clara para explicar cómo respondió al entorno.';
+  }else{
+    summary='En este tramo no hay una secuencia corporal suficientemente clara para explicar cómo respondió al entorno.';
+  }
+  const around=ownerMarks.map(m=>eventList.filter(e=>Math.abs((e.start+e.end)/2-m.time)<=1.8).map(e=>e.type)).flat();
+  const active=around.some(x=>['jump','vertical'].includes(x))&&around.some(x=>['orient','pace'].includes(x));
+  let meaning;
+  if(active)meaning='La orientación y el cambio corporal aparecen cerca en el tiempo. Esto puede ser compatible con una respuesta al estímulo o más activación, pero no demuestra que el estímulo lo causara ni distingue interés, sobresalto o malestar.';
+  else if(around.includes('jump'))meaning='El salto estimado puede coincidir con una respuesta, un sobresalto o juego. Un episodio aislado no basta para etiquetar reactividad.';
+  else if(around.includes('orient'))meaning='El cambio de orientación puede indicar que presta atención a algo. La imagen no permite saber qué emoción siente.';
+  else if(around.includes('leading')||around.includes('cameraLead'))meaning='Ir por delante no demuestra nerviosismo ni que el perro esté tirando. La tensión de correa solo se puede valorar si se ve y también depende del manejo de la persona.';
+  else if(ownerMarks.length)meaning='La marca confirma el estímulo que anotaste, pero las muestras cercanas no muestran una respuesta corporal clara. Eso no demuestra que no reaccionara.';
+  else meaning='La detección disponible no permite concluir si estaba nervioso, tranquilo o reactivo. Haría falta más contexto y una secuencia visual más clara.';
+  const suggestions=[];
+  if(ownerMarks.some(m=>m.leashState==='taut')||around.some(x=>['jump','vertical','pace'].includes(x)))
+    suggestions.push('Cuando aparezca el estímulo, gana distancia antes de que aumente la tensión. Refuerza que te mire, vuelva contigo o camine con la correa floja.');
+  else if(around.includes('leading')||around.includes('cameraLead'))
+    suggestions.push('Observa la correa desde un lateral. Premia los momentos en que vuelve hacia ti y la correa queda floja.');
+  else suggestions.push('En el próximo paseo, graba unos segundos antes y después desde una distancia segura. No acerques al perro al estímulo para provocar una respuesta.');
+  suggestions.push('Si Mica deja de aceptar comida, intenta escapar o la situación se intensifica, aléjate con calma y termina la observación.');
+  return {source:'local',summary,timeline,stimulusLines,sceneLines,meaning,advice:unique(suggestions).join(' '),
+    limits:coverage(report,valid.length)};
+}
+function coverage(report,rowCount){
+  const total=Number(report.frames)||rowCount,visible=Number(report.targetCount);
+  const parts=[];
+  if(Number.isFinite(visible)&&total>0)parts.push('Trayectoria detectada en '+visible+' de '+total+' muestras.');
+  if(Number(report.sampling?.step)>1.5)parts.push('El vídeo se muestreó con intervalos amplios y puede omitir cambios breves.');
+  parts.push('La detección es experimental. La orientación y el movimiento no establecen por sí solos emociones ni diagnósticos.');
+  return parts.join(' ');
 }

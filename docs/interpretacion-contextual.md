@@ -37,3 +37,13 @@ El servidor limita el tamaño de las solicitudes, los formatos admitidos, la con
 - [Entrada de imágenes](https://developers.openai.com/api/docs/guides/images-vision)
 - [Salidas estructuradas](https://developers.openai.com/api/docs/guides/structured-outputs)
 - [Controles de datos](https://platform.openai.com/docs/guides/your-data)
+
+
+## Preguntas sobre un vídeo
+
+El panel **Pregúntale a DogSense sobre este vídeo** aparece en el informe. Escribe una pregunta en español, por ejemplo, qué cambia cuando pasa un patinete. DogSense prepara hasta tres secuencias de fotogramas. Si ya hay conversaciones de ese perro, puede enviar los últimos cuatro intercambios para entender preguntas de seguimiento.
+
+Cuando recibe una respuesta, la guarda junto con el vídeo en el diario local. Al volver a abrir el informe, se conserva la conversación y puedes saltar al fotograma usado como evidencia. La copia del vídeo sigue almacenada en el dispositivo y no se remite al servicio para contestar. Los intercambios no entrenan automáticamente el modelo.
+
+Cada pregunta requiere consentimiento para enviar sus datos. La respuesta depende de los fotogramas seleccionados y puede pasar por alto momentos no incluidos. Sin un servicio con clave configurado, la sección se muestra, pero no puede contestar.
+

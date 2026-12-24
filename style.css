@@ -79,3 +79,17 @@ textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:12px
 .criterion-item p{margin:8px 0}
 .criterion-item a{font-size:13px}
 .criteria-panel .criterion-item{background:#f9fbf6}
+
+
+.coach-overview{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}
+.coach-overview h3{margin:8px 0}
+.coach-overview h4{margin:18px 0 6px}
+.coach-line{border-left:3px solid #8caf77;padding:4px 0 8px 12px;margin:12px 0}
+.coach-line p{margin:4px 0 8px}
+.video-questions h3{margin-top:0}
+.video-questions label{margin:12px 0}
+.video-questions textarea,.video-questions input{width:100%;font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px}
+.question-entry{border-top:1px solid var(--line);padding:10px 0}
+.question-entry p{margin:5px 0}
+.question-user{font-weight:700;color:var(--green)}
+
